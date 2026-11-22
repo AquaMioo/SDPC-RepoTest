@@ -321,7 +321,7 @@ class GeminiRecommendationTest extends TestCase
         $this->assertFalse(Cache::has('gemini.cooldown'));
 
         /* The next question skips the resting model and goes straight to the one answering. */
-        Cache::forget('gemini.project.'.$project->id.'.'.$project->updated_at?->timestamp);
+        $project->update(['objectives' => 'Record stock in, stock out and transfers.']);
         $service->scoresFor($project->fresh());
 
         Http::assertSentCount(3);

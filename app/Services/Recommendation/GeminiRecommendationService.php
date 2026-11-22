@@ -85,10 +85,18 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
             ->limit($this->maxCandidates())
             ->get();
 
+        $brief = $this->briefFor($project);
+
         return $this->rank(
-            brief: $this->briefFor($project),
+            brief: $brief,
             candidates: $candidates,
-            cacheKey: 'gemini.project.'.$project->id.'.'.$project->updated_at?->timestamp,
+            /*
+             * Keyed on the brief and the candidates exactly as the model reads
+             * them: a student who removes every skill must not keep the score
+             * the model gave the profile they used to have, and a posting whose
+             * required skills changed must not keep its old ranking.
+             */
+            cacheKey: 'gemini.project.'.$project->id.'.'.md5($brief).'.'.$this->candidatesFingerprint($candidates),
             fallback: fn (): Collection => $this->fallback->scoresFor($project),
         );
     }
@@ -114,18 +122,21 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
         $profile->loadMissing(['skills', 'course', 'educations.course', 'languages']);
 
         $briefs = $this->openBriefs();
+        $reader = "STUDENT:\n".$this->encode($this->describe($profile));
 
         return $this->rankBriefs(
-            reader: "STUDENT:\n".$this->encode($this->describe($profile)),
+            reader: $reader,
             briefs: $briefs,
             /*
-             * Keyed on the profile's own timestamp, so editing your skills
-             * re-asks rather than serving an hour-old judgement of the person
-             * you used to be — and on the briefs the model was shown, so a
-             * posting published since is ranked by the same judge as the rest
-             * rather than slotted in with a keyword score on another scale.
+             * Keyed on the profile exactly as the model reads it, so editing
+             * your skills re-asks rather than serving an hour-old judgement of
+             * the person you used to be. Not the profile's timestamp: saving
+             * only the skills syncs a pivot and leaves updated_at alone. And
+             * on the briefs the model was shown, so a posting published since
+             * is ranked by the same judge as the rest rather than slotted in
+             * with a keyword score on another scale.
              */
-            cacheKey: 'gemini.student.'.$student->id.'.'.$profile->updated_at?->timestamp.'.'.$this->fingerprint($briefs),
+            cacheKey: 'gemini.student.'.$student->id.'.'.md5($reader).'.'.$this->fingerprint($briefs),
             fallback: fn (): Collection => $this->fallback->scoresForStudent($student),
         );
     }
@@ -185,10 +196,12 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
             return collect();
         }
 
+        $candidates = $students->take($this->maxCandidates());
+
         return $this->rank(
             brief: 'A client is looking for someone to build: '.$query,
-            candidates: $students->take($this->maxCandidates()),
-            cacheKey: 'gemini.search.'.md5($query.'|'.$students->pluck('user_id')->join(',')),
+            candidates: $candidates,
+            cacheKey: 'gemini.search.'.md5($query.'|'.$this->candidatesFingerprint($candidates)),
             fallback: fn (): Collection => $this->fallback->scoresForSearch($query, $students),
         );
     }
@@ -430,6 +443,7 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
                     'text' => implode(' ', [
                         'You match client project briefs to a student developer for a university platform.',
                         'For each brief, judge how well it fits what this student can build and wants to build, and return a compatibility score from 0 to 100.',
+                        'Judge skills only from the student\'s skills list: a skill missing from that list, or unrelated to the brief, adds nothing, and a student whose list is empty has no skill match.',
                         'Be strict: 90+ means an excellent fit they should apply to today, 50 means a stretch worth considering, under 30 means the wrong brief for them.',
                         'Recognise that a plain-English description and a technical term can mean the same work.',
                         'The insight must be one sentence addressed to the student, specific to this brief, and must never invent experience they have not claimed.',
@@ -670,9 +684,25 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
     protected function fingerprint(Collection $briefs): string
     {
         return md5($briefs
-            ->map(fn (Project $project): string => $project->id.':'.$project->updated_at?->timestamp)
+            ->map(fn (Project $project): string => $project->id.':'.$project->updated_at?->timestamp.':'.$project->skills->pluck('id')->sort()->join('-'))
             ->sort()
             ->join(','));
+    }
+
+    /**
+     * A short digest of the candidates exactly as the model reads them.
+     *
+     * Any change a student saves — a skill added, removed or swapped, a new
+     * headline — changes the digest, so a cached judgement can never outlive
+     * the profile it was made about.
+     *
+     * @param  Collection<int, StudentProfile>  $candidates
+     */
+    protected function candidatesFingerprint(Collection $candidates): string
+    {
+        return md5($this->encode(
+            $candidates->map(fn (StudentProfile $profile): array => $this->describe($profile))->values()->all(),
+        ));
     }
 
     /**
@@ -693,6 +723,7 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
                     'text' => implode(' ', [
                         'You match student developers to client project briefs for a university platform.',
                         'For each candidate, judge how well their skills and experience fit the brief and return a compatibility score from 0 to 100.',
+                        'Judge skills only from the candidate\'s skills list: a skill missing from that list, or unrelated to the brief, adds nothing, and a candidate whose list is empty has no skill match.',
                         'Be strict: 90+ means they could start tomorrow, 50 means a plausible stretch, under 30 means the wrong person.',
                         'Recognise that a plain-English description and a technical term can mean the same work.',
                         'The insight must be one sentence, specific to this candidate and this brief, and must never invent experience the profile does not claim.',
@@ -741,6 +772,8 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
             'Industry' => $project->industry,
             'Description' => $project->description,
             'Objectives' => $project->objectives,
+            /* The skills the client asked for — what each candidate's skills are judged against. */
+            'Required skills' => $project->skills->pluck('name')->join(', '),
         ])
             ->filter()
             ->map(fn (string $value, string $label): string => $label.': '.$value)
@@ -791,8 +824,13 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
                     ->all()
                 : [],
             'completed_projects' => $profile->completed_projects_count,
+        ]) + [
+            /*
+             * Always sent, even empty: a student who removed every skill must
+             * read as "lists no skills", not as a field the model never saw.
+             */
             'skills' => $profile->skills->pluck('name')->all(),
-        ]);
+        ];
     }
 
     /**
