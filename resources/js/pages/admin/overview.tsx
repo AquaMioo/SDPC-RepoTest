@@ -53,14 +53,14 @@ export default function AdminOverview({ stats, recentUsers }: Props) {
                     caption="Registered accounts"
                 />
                 <StatCard
-                    label="Approved"
-                    value={stats.byStatus.approved ?? 0}
-                    caption={`${stats.approvedPercentage}% of all accounts`}
+                    label="Client"
+                    value={stats.byRole.client ?? 0}
+                    caption="Client accounts"
                 />
                 <StatCard
-                    label="Pending review"
-                    value={stats.pendingReview}
-                    caption="Awaiting a decision"
+                    label="Student"
+                    value={stats.byRole.student ?? 0}
+                    caption="Student accounts"
                 />
                 <StatCard
                     label="Deactivated"
@@ -77,13 +77,19 @@ export default function AdminOverview({ stats, recentUsers }: Props) {
                 }}
             >
                 <div className="card elev-sm" style={{ padding: 20, gap: 14 }}>
-                    <h6 style={{ margin: 0 }}>Accounts by role</h6>
-                    {Object.entries(stats.byRole).map(([role, count]) => (
+                    <h6 style={{ margin: 0 }}>Project Status Summary</h6>
+                    {(
+                        [
+                            ['Open Projects', stats.projectsByStatus.open],
+                            ['Archived', stats.projectsByStatus.archived],
+                            ['Completed', stats.projectsByStatus.completed],
+                        ] as const
+                    ).map(([label, count]) => (
                         <Bar
-                            key={role}
-                            label={role}
+                            key={label}
+                            label={label}
                             value={count}
-                            total={stats.totalUsers}
+                            total={stats.totalProjects}
                         />
                     ))}
                 </div>

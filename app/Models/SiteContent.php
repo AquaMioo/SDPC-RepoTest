@@ -23,8 +23,10 @@ class SiteContent extends Model
     /**
      * Get every block keyed by its name, including ones never saved.
      *
-     * The screen renders all three fields whether or not they exist yet, so a
-     * missing row reads as empty copy rather than a missing key.
+     * The screen renders every field whether or not it exists yet, so a
+     * missing row reads as empty copy rather than a missing key. A legal
+     * document is never empty: until one is saved it holds its initial text,
+     * the same text the landing page shows (LegalDocument::content()).
      *
      * @return array<string, string|null>
      */
@@ -35,7 +37,9 @@ class SiteContent extends Model
         $blocks = [];
 
         foreach (SiteContentKey::cases() as $key) {
-            $blocks[$key->value] = $stored[$key->value] ?? null;
+            $blocks[$key->value] = blank($stored[$key->value] ?? null)
+                ? $key->legalDocument()?->defaultText()
+                : $stored[$key->value];
         }
 
         return $blocks;

@@ -67,7 +67,7 @@ class RegistrationOtpTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('auth/verify-otp')
-                ->where('email', 'ada@example.com')
+                ->where('email', 'adalovelace@gmail.com')
                 ->where('codeLength', 6),
             );
     }
@@ -86,7 +86,7 @@ class RegistrationOtpTest extends TestCase
 
         $this->post(route('register.store'), $this->form());
 
-        $code = $this->lastCodeSentTo('ada@example.com');
+        $code = $this->lastCodeSentTo('adalovelace@gmail.com');
         $record = OneTimePassword::firstOrFail();
 
         // A leaked row must not be a working code.
@@ -113,7 +113,7 @@ class RegistrationOtpTest extends TestCase
         Notification::fake();
 
         $this->post(route('register.store'), $this->form());
-        $code = $this->lastCodeSentTo('ada@example.com');
+        $code = $this->lastCodeSentTo('adalovelace@gmail.com');
 
         $this->travel(11)->minutes();
 
@@ -129,7 +129,7 @@ class RegistrationOtpTest extends TestCase
         Notification::fake();
 
         $this->post(route('register.store'), $this->form());
-        $code = $this->lastCodeSentTo('ada@example.com');
+        $code = $this->lastCodeSentTo('adalovelace@gmail.com');
 
         // Five wrong guesses is the whole budget for this code.
         foreach (range(1, 5) as $ignored) {
@@ -167,7 +167,7 @@ class RegistrationOtpTest extends TestCase
         Notification::fake();
 
         $this->post(route('register.store'), $this->form());
-        $first = $this->lastCodeSentTo('ada@example.com');
+        $first = $this->lastCodeSentTo('adalovelace@gmail.com');
 
         $this->travel(61)->seconds();
 
@@ -213,21 +213,21 @@ class RegistrationOtpTest extends TestCase
         Notification::fake();
 
         $this->post(route('register.store'), $this->form());
-        $this->post(route('register.store'), $this->form(['email' => 'grace@example.com']));
+        $this->post(route('register.store'), $this->form(['email' => 'gracehopper@gmail.com']));
 
         // A code pointed at an address nobody is signing up with any more is
         // just a live secret with no owner.
-        $this->assertSame(0, OneTimePassword::where('email', 'ada@example.com')->count());
-        $this->assertSame(1, OneTimePassword::where('email', 'grace@example.com')->count());
+        $this->assertSame(0, OneTimePassword::where('email', 'adalovelace@gmail.com')->count());
+        $this->assertSame(1, OneTimePassword::where('email', 'gracehopper@gmail.com')->count());
     }
 
     public function test_the_address_is_matched_regardless_of_case(): void
     {
-        $this->completeRegistration($this->form(['email' => 'Ada@Example.com']));
+        $this->completeRegistration($this->form(['email' => 'AdaLovelace@Gmail.com']));
 
         $this->assertAuthenticated();
         /* The domain is normalised to lowercase (2026-10-02); the name part is kept as typed. */
-        $this->assertDatabaseHas('users', ['email' => 'Ada@example.com']);
+        $this->assertDatabaseHas('users', ['email' => 'AdaLovelace@gmail.com']);
     }
 
     /**
@@ -245,9 +245,9 @@ class RegistrationOtpTest extends TestCase
         Notification::fake();
 
         $this->post(route('register.store'), $this->form());
-        $code = $this->lastCodeSentTo('ada@example.com');
+        $code = $this->lastCodeSentTo('adalovelace@gmail.com');
 
-        User::factory()->create(['email' => 'ada@example.com']);
+        User::factory()->create(['email' => 'adalovelace@gmail.com']);
 
         $response = $this->from(route('register.verify'))
             ->post(route('register.verify.store'), ['code' => $code]);
@@ -325,7 +325,7 @@ class RegistrationOtpTest extends TestCase
         return [
             'first_name' => 'Ada',
             'last_name' => 'Lovelace',
-            'email' => 'ada@example.com',
+            'email' => 'adalovelace@gmail.com',
             'password' => 'a-Strong-password-2026',
             'password_confirmation' => 'a-Strong-password-2026',
             'role' => UserRole::Client->value,

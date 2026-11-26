@@ -26,6 +26,9 @@ export type AdminStats = {
     approvedPercentage: number;
     pendingReview: number;
     deactivated: number;
+    /** Every posting that has not been removed, for the summary's bars. */
+    totalProjects: number;
+    projectsByStatus: { open: number; archived: number; completed: number };
 };
 
 /** A row in the posting review queue, built by App\Support\AdminPostingQueue. */
@@ -34,6 +37,10 @@ export type AdminPosting = {
     title: string;
     description: string;
     category: string;
+    /** The client's own description, untruncated, for the details popup. */
+    fullDescription: string;
+    objectives: string | null;
+    industry: string | null;
     business: string;
     city: string | null;
     skills: string[];
@@ -45,9 +52,11 @@ export type AdminPosting = {
     isModeratable: boolean;
 };
 
-/** The three blocks of copy an administrator maintains. */
+/** The legal documents Content Management edits, keyed by their landing-page slug. */
+export type LegalDocumentKey =
+    'terms-of-service' | 'privacy-policy' | 'terms-of-use' | 'user-agreement';
+
+/** The blocks of copy an administrator maintains. */
 export type SiteContentDraft = {
     announcements: string;
-    rules: string;
-    policies: string;
-};
+} & Record<LegalDocumentKey, string>;

@@ -4,20 +4,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Skip Posting Review
+    | Automatic Posting Approval
     |--------------------------------------------------------------------------
     |
-    | A posting normally lands in "pending review" and only reaches the student
-    | board once an administrator approves it on the Postings screen. That is
-    | the real workflow and the default.
+    | A client's posting is approved the moment it is published: it opens
+    | straight away and reaches the student board under the usual visibility
+    | rules, without waiting in the admin queue. Administrators still see every
+    | posting on the dashboard, can read it in full, and remove one that is
+    | reported or breaks the platform rules.
     |
-    | Turn this on locally and publishing opens the posting immediately, so one
-    | person can walk the whole client-to-student path without switching to the
-    | admin portal in between. It is a demo convenience, not a feature: leave it
-    | off anywhere real, or unscreened work goes straight in front of students.
+    | Set this to false to send postings through "pending review" again, where
+    | only an administrator's Approve opens them.
     |
     */
 
-    'auto_approve' => (bool) env('PROJECTS_AUTO_APPROVE', false),
+    'auto_approve' => (bool) env('PROJECTS_AUTO_APPROVE', true),
 
 ];

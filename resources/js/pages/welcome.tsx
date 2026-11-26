@@ -453,6 +453,7 @@ export default function Welcome({
                         padding: '26px clamp(16px, 4vw, 32px)',
                         display: 'flex',
                         alignItems: 'center',
+                        flexWrap: 'wrap',
                         gap: 20,
                     }}
                 >
@@ -462,10 +463,13 @@ export default function Welcome({
                         STI College San Jose Del Monte
                     </div>
 
+                    {/* All four legal documents, read from the copy saved on
+                        Content Management. Wraps on a phone. */}
                     <div
                         style={{
                             display: 'flex',
-                            gap: 20,
+                            flexWrap: 'wrap',
+                            gap: '8px 20px',
                         }}
                     >
                         {/* The same type as the school's name, with a subtle
@@ -489,6 +493,26 @@ export default function Welcome({
                             style={LEGAL_LINK}
                         >
                             Privacy Policy
+                        </a>
+                        <a
+                            href={legal.url('terms-of-use')}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-test="legal-link"
+                            data-quiet
+                            style={LEGAL_LINK}
+                        >
+                            Terms of Use
+                        </a>
+                        <a
+                            href={legal.url('user-agreement')}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-test="legal-link"
+                            data-quiet
+                            style={LEGAL_LINK}
+                        >
+                            User Agreement
                         </a>
                     </div>
                 </div>

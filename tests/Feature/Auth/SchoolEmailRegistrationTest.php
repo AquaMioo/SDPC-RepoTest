@@ -136,14 +136,14 @@ class SchoolEmailRegistrationTest extends TestCase
         $this->assertSame(1, User::count());
     }
 
-    public function test_a_client_still_signs_up_with_any_email(): void
+    public function test_a_client_still_signs_up_with_a_gmail_address(): void
     {
         Notification::fake();
 
         $this->post(route('register.store'), [
             'first_name' => 'Maria',
             'last_name' => 'Santos',
-            'email' => 'maria@gmail.com',
+            'email' => 'mariasantos@gmail.com',
             'password' => 'a-Strong-password-2026',
             'password_confirmation' => 'a-Strong-password-2026',
             'role' => UserRole::Client->value,

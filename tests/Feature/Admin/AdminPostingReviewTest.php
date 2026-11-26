@@ -274,9 +274,36 @@ class AdminPostingReviewTest extends TestCase
         $this->assertSame(ProjectStatus::PendingReview, $project->refresh()->status);
     }
 
+    public function test_the_dashboard_carries_everything_the_client_entered_for_the_details_popup(): void
+    {
+        $description = str_repeat('Replace the spreadsheet used across three branches. ', 8);
+
+        $project = Project::factory()->create([
+            'status' => ProjectStatus::Open,
+            'title' => 'Inventory System',
+            'description' => $description,
+            'objectives' => "Record stock in and out.\nFlag low stock.",
+            'category' => 'Management / inventory system',
+            'industry' => 'Retail',
+        ]);
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->get(route('admin.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('postings.0.slug', $project->slug)
+                /* The card keeps its short version; the popup gets the whole of it. */
+                ->where('postings.0.fullDescription', $description)
+                ->where('postings.0.objectives', "Record stock in and out.\nFlag low stock.")
+                ->where('postings.0.industry', 'Retail')
+                ->where('postings.0.category', 'Management / inventory system'));
+    }
+
     public function test_the_whole_chain_from_posting_to_application_works(): void
     {
         Notification::fake();
+
+        /* The reviewed workflow, which projects.auto_approve=false brings back. */
+        config(['projects.auto_approve' => false]);
 
         $client = User::factory()->client()->approved()->verifiedBusiness()->create();
         $student = $this->verifiedStudent();

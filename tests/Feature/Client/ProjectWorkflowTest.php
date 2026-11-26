@@ -66,7 +66,8 @@ class ProjectWorkflowTest extends TestCase
 
         $this->assertSame('Inventory System', $project->title);
         $this->assertSame($user->current_team_id, $project->team_id);
-        $this->assertSame(ProjectStatus::PendingReview, $project->status);
+        /* Publishing approves it: there is no admin step before it opens. */
+        $this->assertSame(ProjectStatus::Open, $project->status);
         $this->assertNotNull($project->published_at);
     }
 

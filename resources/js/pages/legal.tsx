@@ -102,7 +102,7 @@ export default function Legal({ document, documents }: Props) {
                     >
                         {document.sections.map((section, index) => (
                             <li
-                                key={section.heading}
+                                key={index}
                                 style={{
                                     display: 'grid',
                                     gridTemplateColumns: '28px minmax(0, 1fr)',
@@ -121,21 +121,26 @@ export default function Legal({ document, documents }: Props) {
                                 </span>
 
                                 <div>
-                                    <h2
-                                        style={{
-                                            fontSize: 15,
-                                            fontWeight: 600,
-                                            margin: 0,
-                                        }}
-                                    >
-                                        {section.heading}
-                                    </h2>
+                                    {/* An administrator may save a clause
+                                        as a plain paragraph, with no heading. */}
+                                    {section.heading !== '' && (
+                                        <h2
+                                            style={{
+                                                fontSize: 15,
+                                                fontWeight: 600,
+                                                margin: '0 0 6px',
+                                            }}
+                                        >
+                                            {section.heading}
+                                        </h2>
+                                    )}
                                     <p
                                         style={{
                                             fontSize: 14.5,
                                             lineHeight: 1.68,
                                             color: MUTED,
-                                            margin: '6px 0 0',
+                                            margin: 0,
+                                            whiteSpace: 'pre-line',
                                         }}
                                     >
                                         {section.body}

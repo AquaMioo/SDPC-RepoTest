@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Enums\ProjectStatus;
+use App\Models\Project;
 use App\Models\User;
 use App\Support\AdminStatistics;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -33,6 +35,44 @@ class AdminStatisticsScreensTest extends TestCase
             ->where('stats.pendingReview', 2)
             ->where('stats.approvedPercentage', 60),
         );
+    }
+
+    public function test_the_client_and_student_cards_count_every_account_of_the_role(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        User::factory()->client()->approved()->count(2)->create();
+        User::factory()->client()->deactivated()->create();
+        User::factory()->student()->count(4)->create();
+
+        foreach (['admin.dashboard', 'admin.overview'] as $screen) {
+            $this->actingAs($admin)->get(route($screen))
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('stats.byRole.client', 3)
+                    ->where('stats.byRole.student', 4)
+                    ->where('stats.totalUsers', 8)
+                    ->where('stats.deactivated', 1));
+        }
+    }
+
+    public function test_the_project_status_summary_counts_postings_by_their_status(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        Project::factory()->count(3)->create(['status' => ProjectStatus::Open]);
+        Project::factory()->count(2)->create(['status' => ProjectStatus::Archived]);
+        Project::factory()->create(['status' => ProjectStatus::Completed]);
+        Project::factory()->draft()->create();
+        Project::factory()->inProgress()->create();
+        /* A removed posting is gone from every count. */
+        Project::factory()->create(['status' => ProjectStatus::Open])->delete();
+
+        $this->actingAs($admin)->get(route('admin.overview'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('stats.projectsByStatus.open', 3)
+                ->where('stats.projectsByStatus.archived', 2)
+                ->where('stats.projectsByStatus.completed', 1)
+                ->where('stats.totalProjects', 8));
     }
 
     public function test_the_overview_can_be_rendered_with_recent_accounts(): void

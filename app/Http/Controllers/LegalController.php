@@ -27,8 +27,8 @@ class LegalController extends Controller
             'document' => [
                 'slug' => $document->value,
                 'title' => $document->title(),
-                'intro' => $document->intro(),
-                'sections' => $document->sections(),
+                /* The copy saved on Content Management, so an edit shows here at once. */
+                ...$document->content(),
             ],
             'documents' => LegalDocument::index(),
         ]);

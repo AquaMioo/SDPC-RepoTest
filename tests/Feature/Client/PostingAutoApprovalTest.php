@@ -11,31 +11,57 @@ use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
 /**
- * projects.auto_approve is a local demo convenience: it lets one person walk
- * the client-to-student path without switching to the admin portal in between.
+ * projects.auto_approve approves a posting the moment the client publishes it:
+ * no admin step between the client and the student board. Administrators still
+ * see every posting and can remove one.
  *
- * It must stay off by default, and it must not become a way to move a posting
+ * It is on by default, and it must not become a way to move a posting
  * anywhere other than out of the review queue.
  */
 class PostingAutoApprovalTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_the_suite_runs_against_the_reviewed_workflow(): void
+    public function test_the_suite_runs_against_automatic_approval(): void
     {
-        // Pinned in phpunit.xml. Without it, a developer with the flag on in
-        // their own .env would silently stop testing the real path.
-        $this->assertFalse(config('projects.auto_approve'));
+        // Pinned in phpunit.xml, so a developer's own .env cannot quietly
+        // move the suite off the shipped workflow.
+        $this->assertTrue(config('projects.auto_approve'));
     }
 
-    public function test_the_shipped_default_is_off(): void
+    public function test_the_shipped_default_is_on(): void
     {
-        // The guard that actually protects a deployment: a fresh clone that
-        // never sets the variable must still send postings through review.
+        // A fresh clone that never sets the variable approves on publishing.
         $this->assertStringContainsString(
-            'PROJECTS_AUTO_APPROVE=false',
+            'PROJECTS_AUTO_APPROVE=true',
             (string) file_get_contents(base_path('.env.example')),
         );
+    }
+
+    public function test_an_administrator_can_still_remove_an_automatically_approved_posting(): void
+    {
+        $client = User::factory()->client()->approved()->verifiedBusiness()->create();
+
+        $this->actingAs($client)
+            ->post(route('projects.store', ['current_team' => $client->currentTeam]), $this->payload())
+            ->assertSessionHasNoErrors();
+
+        $project = Project::firstOrFail();
+        $this->assertSame(ProjectStatus::Open, $project->status);
+
+        $admin = User::factory()->admin()->create();
+
+        /* It is on the admin's posting list, and Remove still takes it down. */
+        $this->actingAs($admin)->get(route('admin.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('postings.0.slug', $project->slug)
+                ->where('postings.0.isModeratable', true));
+
+        $this->actingAs($admin)
+            ->delete(route('admin.postings.destroy', $project), ['reason' => 'Reported as a duplicate listing.'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSoftDeleted($project);
     }
 
     public function test_without_the_flag_a_posting_waits_for_review(): void

@@ -51,7 +51,7 @@ class RegistrationTest extends TestCase
         $response = $this->completeRegistration([
             'first_name' => 'Test',
             'last_name' => 'User',
-            'email' => 'test@example.com',
+            'email' => 'testuser@gmail.com',
             'password' => 'a-Strong-password-2026',
             'password_confirmation' => 'a-Strong-password-2026',
             'role' => UserRole::Client->value,
@@ -61,7 +61,7 @@ class RegistrationTest extends TestCase
 
         $this->assertAuthenticated();
 
-        $user = User::where('email', 'test@example.com')->firstOrFail();
+        $user = User::where('email', 'testuser@gmail.com')->firstOrFail();
 
         $this->assertSame('Test User', $user->name);
         $this->assertSame(UserRole::Client, $user->role);

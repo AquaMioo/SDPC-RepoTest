@@ -70,14 +70,14 @@ export default function AdminDashboard({ stats, postings }: Props) {
                     caption="Registered accounts"
                 />
                 <StatCard
-                    label="Approved"
-                    value={stats.byStatus.approved ?? 0}
-                    caption={`${stats.approvedPercentage}% of all accounts`}
+                    label="Client"
+                    value={stats.byRole.client ?? 0}
+                    caption="Client accounts"
                 />
                 <StatCard
-                    label="Pending review"
-                    value={stats.pendingReview}
-                    caption="Awaiting a decision"
+                    label="Student"
+                    value={stats.byRole.student ?? 0}
+                    caption="Student accounts"
                 />
                 <StatCard
                     label="Deactivated"

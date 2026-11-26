@@ -6,12 +6,14 @@ use App\Actions\Auth\ResolveGoogleUser;
 use App\Enums\AuthPortal;
 use App\Enums\GoogleAuthIntent;
 use App\Http\Controllers\Controller;
+use App\Rules\GmailAddress;
 use App\Support\AuthHome;
 use App\Support\PendingGoogleRegistration;
 use App\Support\PendingMicrosoftRegistration;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
@@ -118,6 +120,13 @@ class GoogleAuthController extends Controller
             return $this->failed($portal, GoogleAuthIntent::Register, __('This Google account is already registered as a :role. Please log in instead.', [
                 'role' => $existing->role->label(),
             ]));
+        }
+
+        // Sign up takes Gmail inboxes only, whichever button was pressed.
+        $gmail = Validator::make(['email' => $email], ['email' => [new GmailAddress]]);
+
+        if ($gmail->fails()) {
+            return $this->failed($portal, GoogleAuthIntent::Register, $gmail->errors()->first('email'));
         }
 
         // One pending identity at a time, as in MicrosoftAuthController.

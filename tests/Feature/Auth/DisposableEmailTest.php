@@ -59,12 +59,12 @@ class DisposableEmailTest extends TestCase
     {
         Notification::fake();
 
-        $this->post(route('register.store'), $this->client('  Ana@Example.COM '))
+        $this->post(route('register.store'), $this->client('  Ana.Reyes@Gmail.COM '))
             ->assertSessionHasNoErrors();
 
         /* Nothing is created until the code comes back; the address it went to is normalised. */
-        $this->assertSame('ana@example.com', mb_strtolower(PendingRegistration::get()['email'] ?? ''));
-        $this->assertSame('Ana@example.com', PendingRegistration::get()['payload']['email'] ?? null);
+        $this->assertSame('ana.reyes@gmail.com', mb_strtolower(PendingRegistration::get()['email'] ?? ''));
+        $this->assertSame('Ana.Reyes@gmail.com', PendingRegistration::get()['payload']['email'] ?? null);
     }
 
     public function test_an_invalid_address_is_still_refused(): void

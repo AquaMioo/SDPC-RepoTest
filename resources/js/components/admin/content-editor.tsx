@@ -12,7 +12,7 @@ import {
     destroy as destroyImage,
     store as storeImages,
 } from '@/routes/admin/content/images';
-import type { SiteContentDraft } from '@/types/admin';
+import type { LegalDocumentKey, SiteContentDraft } from '@/types/admin';
 
 /** A picture already posted as the Announcement. */
 export type PostedAnnouncementImage = {
@@ -37,12 +37,21 @@ type Props = {
 const MUTED = (pct: number) =>
     `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
 
+/** The legal documents, in the order the screen lists them. */
+const LEGAL_DOCUMENTS: { key: LegalDocumentKey; label: string }[] = [
+    { key: 'terms-of-service', label: 'Terms of Service' },
+    { key: 'privacy-policy', label: 'Privacy Policy' },
+    { key: 'terms-of-use', label: 'Terms of Use' },
+    { key: 'user-agreement', label: 'User Agreement' },
+];
+
 /**
  * Content management.
  *
  * The Announcement is pictures (owner, 2026-10-18): the administrator picks up
  * to ten, sees them before posting, and removes posted ones one at a time. The
- * rules and policies are still copy, edited on the left. Everything is
+ * four legal documents are copy, edited on the left; saving one changes what
+ * the landing page's legal pages and the sign-up dialog show. Everything is
  * previewed live on the right, from the draft rather than the saved copy, so
  * it shows what saving or posting would publish.
  */
@@ -51,15 +60,15 @@ export default function ContentEditor({
     announcementImages = [],
     announcementImageLimit = 10,
 }: Props) {
-    const [draft, setDraft] = useState<
-        Pick<SiteContentDraft, 'rules' | 'policies'>
-    >({
-        rules: content?.rules ?? '',
-        policies: content?.policies ?? '',
-    });
+    const [draft, setDraft] = useState<Record<LegalDocumentKey, string>>(
+        () =>
+            Object.fromEntries(
+                LEGAL_DOCUMENTS.map(({ key }) => [key, content?.[key] ?? '']),
+            ) as Record<LegalDocumentKey, string>,
+    );
     const [pending, setPending] = useState<PendingImage[]>([]);
 
-    const edit = (key: 'rules' | 'policies', value: string) =>
+    const edit = (key: LegalDocumentKey, value: string) =>
         setDraft((current) => ({ ...current, [key]: value }));
 
     return (
@@ -67,7 +76,7 @@ export default function ContentEditor({
             <div>
                 <h6 style={{ margin: 0 }}>Content management</h6>
                 <div style={{ fontSize: 12.5, color: MUTED(55) }}>
-                    Announcement, platform rules and system policies
+                    Announcement, and the legal documents on the landing page
                 </div>
             </div>
 
@@ -95,24 +104,24 @@ export default function ContentEditor({
                     >
                         {({ processing, errors, recentlySuccessful }) => (
                             <>
-                                <EditorField
-                                    name="rules"
-                                    label="Platform rules"
-                                    placeholder="e.g. Projects must be scoped in writing before collaboration begins…"
-                                    value={draft.rules}
-                                    error={errors.rules}
-                                    onChange={(value) => edit('rules', value)}
-                                />
-                                <EditorField
-                                    name="policies"
-                                    label="System policies"
-                                    placeholder="e.g. Student accounts require school verification within 14 days…"
-                                    value={draft.policies}
-                                    error={errors.policies}
-                                    onChange={(value) =>
-                                        edit('policies', value)
-                                    }
-                                />
+                                <div style={{ fontSize: 12, color: MUTED(60) }}>
+                                    Start with the introduction. Then give each
+                                    clause its heading on one line and its text
+                                    below, with a blank line between clauses —
+                                    the landing page numbers them.
+                                </div>
+                                {LEGAL_DOCUMENTS.map(({ key, label }) => (
+                                    <EditorField
+                                        key={key}
+                                        name={key}
+                                        label={label}
+                                        placeholder={`The ${label}, as visitors read it…`}
+                                        value={draft[key]}
+                                        error={errors[key]}
+                                        onChange={(value) => edit(key, value)}
+                                        minHeight={220}
+                                    />
+                                ))}
 
                                 <div
                                     style={{
@@ -161,8 +170,9 @@ export default function ContentEditor({
                             })),
                         ]}
                     />
-                    <Preview label="Rules" value={draft.rules} />
-                    <Preview label="Policies" value={draft.policies} />
+                    {LEGAL_DOCUMENTS.map(({ key, label }) => (
+                        <Preview key={key} label={label} value={draft[key]} />
+                    ))}
                 </div>
             </div>
         </section>
@@ -466,6 +476,7 @@ function EditorField({
     value,
     error,
     onChange,
+    minHeight = 88,
 }: {
     name: string;
     label: string;
@@ -473,6 +484,7 @@ function EditorField({
     value: string;
     error?: string;
     onChange: (value: string) => void;
+    minHeight?: number;
 }) {
     return (
         <div className="field">
@@ -484,7 +496,7 @@ function EditorField({
                 placeholder={placeholder}
                 onChange={(event) => onChange(event.target.value)}
                 aria-invalid={Boolean(error)}
-                style={{ minHeight: 88 }}
+                style={{ minHeight }}
             />
             <InputError message={error} className="mt-1 text-[11px]" />
         </div>

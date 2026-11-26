@@ -500,7 +500,7 @@ export default function Register({
                                                     required={!googleProfile}
                                                     tabIndex={3}
                                                     autoComplete="email"
-                                                    placeholder="you@email.com"
+                                                    placeholder="you@gmail.com"
                                                     // Google vouched for this address, so it is
                                                     // shown but not editable. The server reads
                                                     // it from the session either way.

@@ -318,7 +318,7 @@ export default function FindClients({
                                     style={{ fontSize: 12.5, color: MUTED(65) }}
                                 >
                                     Projects appear here once a business posts
-                                    one and an admin approves it.
+                                    one.
                                     {filters.search !== ''
                                         ? ' Try a different search.'
                                         : ''}

@@ -2,8 +2,10 @@
 
 namespace App\Support;
 
+use App\Enums\ProjectStatus;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
+use App\Models\Project;
 use App\Models\User;
 
 class AdminStatistics
@@ -11,9 +13,8 @@ class AdminStatistics
     /**
      * Build the figures shared by the admin dashboard and overview screens.
      *
-     * Everything here is derived from the users table. Collaboration and
-     * project counters are intentionally absent until those models exist —
-     * the screens render them as "not tracked yet" rather than inventing data.
+     * Account figures come from the users table; the Project Status Summary
+     * counts postings by their current status in the projects table.
      *
      * @return array{
      *     totalUsers: int,
@@ -21,7 +22,9 @@ class AdminStatistics
      *     byRole: array<string, int>,
      *     approvedPercentage: int,
      *     pendingReview: int,
-     *     deactivated: int
+     *     deactivated: int,
+     *     totalProjects: int,
+     *     projectsByStatus: array{open: int, archived: int, completed: int}
      * }
      */
     public function all(): array
@@ -39,6 +42,33 @@ class AdminStatistics
             'approvedPercentage' => $total > 0 ? (int) round($approved / $total * 100) : 0,
             'pendingReview' => $byStatus[UserStatus::Pending->value] ?? 0,
             'deactivated' => $byStatus[UserStatus::Deactivated->value] ?? 0,
+            ...$this->projectCounts(),
+        ];
+    }
+
+    /**
+     * Count postings for the Project Status Summary: open, archived and completed.
+     *
+     * The total is every posting that has not been removed, so each bar reads
+     * as its share of all of them.
+     *
+     * @return array{totalProjects: int, projectsByStatus: array{open: int, archived: int, completed: int}}
+     */
+    private function projectCounts(): array
+    {
+        $counts = array_map(intval(...), Project::query()
+            ->selectRaw('status, count(*) as aggregate')
+            ->groupBy('status')
+            ->pluck('aggregate', 'status')
+            ->all());
+
+        return [
+            'totalProjects' => array_sum($counts),
+            'projectsByStatus' => [
+                'open' => $counts[ProjectStatus::Open->value] ?? 0,
+                'archived' => $counts[ProjectStatus::Archived->value] ?? 0,
+                'completed' => $counts[ProjectStatus::Completed->value] ?? 0,
+            ],
         ];
     }
 

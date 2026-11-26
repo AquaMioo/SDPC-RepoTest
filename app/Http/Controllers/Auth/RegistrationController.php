@@ -68,8 +68,8 @@ class RegistrationController extends Controller
             ])->map(fn (LegalDocument $document): array => [
                 'slug' => $document->value,
                 'title' => $document->title(),
-                'intro' => $document->intro(),
-                'sections' => $document->sections(),
+                /* The same saved copy the legal pages show. */
+                ...$document->content(),
             ])->all(),
             'canLoginWithGoogle' => (bool) config('services.google.enabled'),
             'googleSetupHint' => $this->shouldHintAtGoogleSetup(),

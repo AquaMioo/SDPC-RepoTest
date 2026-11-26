@@ -99,7 +99,7 @@ export default function AgreementDialog({
                                 {document.intro}
                             </p>
                             {document.sections.map((section, index) => (
-                                <div key={section.heading}>
+                                <div key={index}>
                                     <h4 className="font-medium">
                                         {index + 1}. {section.heading}
                                     </h4>

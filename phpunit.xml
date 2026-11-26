@@ -29,9 +29,9 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
-        <!-- Pinned so the suite always exercises the real reviewed workflow,
-             whatever a developer has switched on in their own .env. -->
-        <env name="PROJECTS_AUTO_APPROVE" value="false"/>
+        <!-- Pinned so the suite always exercises the shipped workflow (postings are
+             approved on publishing), whatever a developer set in their own .env. -->
+        <env name="PROJECTS_AUTO_APPROVE" value="true"/>
         <!--
             Matching is pinned to the keyword scorer, and the key is blanked.
             Otherwise the suite quietly changes behaviour depending on whether

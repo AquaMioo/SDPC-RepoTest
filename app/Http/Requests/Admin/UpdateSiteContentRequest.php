@@ -9,31 +9,62 @@ use Illuminate\Foundation\Http\FormRequest;
 class UpdateSiteContentRequest extends FormRequest
 {
     /**
-     * The longest a single block of copy may be.
+     * Upper bound on any one block, so a pasted document cannot bloat a row.
      */
     private const MAX_LENGTH = 5000;
 
     /**
+     * A legal document runs longer than a block of notes.
+     */
+    private const LEGAL_MAX_LENGTH = 20000;
+
+    /**
+     * Authorization is the admin route group's job (EnsureUserHasRole).
+     */
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /**
      * Get the validation rules that apply to the request.
      *
-     * Every block is optional: clearing one is a legitimate edit, and the
-     * screen always submits all three whether or not they were touched.
+     * A legal document is required: visitors read it on the landing page and
+     * agree to it at sign up, so it can be edited but never left empty.
      *
-     * @return array<string, ValidationRule|array<mixed>|string>
+     * @return array<string, array<int, ValidationRule|string>>
      */
     public function rules(): array
     {
         $rules = [];
 
-        foreach (SiteContentKey::values() as $key) {
-            $rules[$key] = ['nullable', 'string', 'max:'.self::MAX_LENGTH];
+        foreach (SiteContentKey::cases() as $key) {
+            $rules[$key->value] = $key->legalDocument() === null
+                ? ['nullable', 'string', 'max:'.self::MAX_LENGTH]
+                : ['required', 'string', 'max:'.self::LEGAL_MAX_LENGTH];
         }
 
         return $rules;
     }
 
     /**
-     * Get the submitted copy, keyed by block.
+     * Name each block the way the screen labels it.
+     *
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        $attributes = [];
+
+        foreach (SiteContentKey::cases() as $key) {
+            $attributes[$key->value] = $key->label();
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * Get the validated blocks keyed by name, with blanks normalised to null.
      *
      * @return array<string, string|null>
      */

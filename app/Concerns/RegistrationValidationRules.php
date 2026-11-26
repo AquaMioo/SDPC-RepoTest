@@ -4,6 +4,7 @@ namespace App\Concerns;
 
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Rules\GmailAddress;
 use App\Rules\NotDisposableEmail;
 use App\Rules\SchoolEmailAddress;
 use App\Support\PendingGoogleRegistration;
@@ -60,7 +61,8 @@ trait RegistrationValidationRules
             'last_name' => ['required', 'string', 'max:255'],
             'email' => $viaGoogle || $viaMicrosoft || $isStudent
                 ? ['nullable']
-                : ['required', 'string', 'email', 'max:255', new NotDisposableEmail, Rule::unique(User::class), Rule::unique(User::class, 'google_email')],
+                /* A client registers with a Gmail inbox only — see GmailAddress for why the list alone was not enough. */
+                : ['required', 'string', 'email', 'max:255', new GmailAddress, new NotDisposableEmail, Rule::unique(User::class), Rule::unique(User::class, 'google_email')],
             'password' => match (true) {
                 /*
                  * A student who proved their school address with a code sets a

@@ -2,17 +2,21 @@
 
 namespace App\Enums;
 
+use App\Models\SiteContent;
+
 /**
- * The four legal documents a visitor can read, and their text.
+ * The four legal documents a visitor can read, and their initial text.
  *
- * The copy lives here rather than in the database because it is not something
- * an administrator edits from the console: changing what people agreed to is a
- * deliberate act that should arrive as a commit with a date on it. SiteContent
- * is the editable half of the platform's writing; this is the fixed half.
+ * Administrators edit them on Content Management, which saves each one as a
+ * SiteContent row keyed by the document's slug. content() reads that saved copy
+ * — the landing page's legal pages and the sign-up dialog both go through it —
+ * and the text below is only what a document holds until an administrator
+ * saves one (a migration also stores it as the first saved copy).
  *
- * Section headings are stored without their numbers. The page numbers them as
- * it renders, so inserting a clause in the middle does not mean renumbering
- * every one below it by hand and getting one wrong.
+ * Saved as plain text: the introduction, a blank line, then each clause as its
+ * heading on one line and its body under it, clauses separated by blank lines.
+ * Headings are kept without their numbers. The page numbers them as it renders,
+ * so inserting a clause in the middle renumbers the rest by itself.
  *
  * The drafts spelled the platform "SDPCC". That is a typo for SDPC — what the
  * wordmark, every screen and the agreement references all say — and it was
@@ -165,6 +169,63 @@ enum LegalDocument: string
                 ],
             ],
         };
+    }
+
+    /**
+     * The document's initial text, in the plain-text form administrators edit.
+     */
+    public function defaultText(): string
+    {
+        return implode("\n\n", [
+            $this->intro(),
+            ...array_map(
+                fn (array $section): string => $section['heading']."\n".$section['body'],
+                $this->sections(),
+            ),
+        ]);
+    }
+
+    /**
+     * The document as currently saved on Content Management, read for display.
+     *
+     * @return array{intro: string, sections: list<array{heading: string, body: string}>}
+     */
+    public function content(): array
+    {
+        $saved = SiteContent::query()->where('key', $this->value)->value('body');
+
+        return self::parse(blank($saved) ? $this->defaultText() : $saved);
+    }
+
+    /**
+     * Read the plain-text form back into an introduction and numbered clauses.
+     *
+     * Blocks are separated by blank lines; the first is the introduction. In
+     * each later block the first line is the heading (any number typed in front
+     * of it is dropped, since the page numbers clauses itself) and the rest is
+     * the body. A block of one line is a paragraph with no heading.
+     *
+     * @return array{intro: string, sections: list<array{heading: string, body: string}>}
+     */
+    public static function parse(string $text): array
+    {
+        $blocks = array_values(array_filter(
+            array_map(trim(...), preg_split('/\R[ \t]*\R/', trim($text)) ?: []),
+            fn (string $block): bool => $block !== '',
+        ));
+
+        $intro = array_shift($blocks) ?? '';
+
+        return [
+            'intro' => $intro,
+            'sections' => array_map(function (string $block): array {
+                [$first, $rest] = array_pad(preg_split('/\R/', $block, 2) ?: [], 2, '');
+
+                return trim($rest) === ''
+                    ? ['heading' => '', 'body' => trim($first)]
+                    : ['heading' => trim((string) preg_replace('/^\d+[.)]\s*/', '', $first)), 'body' => trim($rest)];
+            }, $blocks),
+        ];
     }
 
     /**

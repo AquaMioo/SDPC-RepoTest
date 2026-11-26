@@ -19,6 +19,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Http/Controllers/Teams/** | .ai/rules/controllers-teams.md |
 | app/Http/Controllers/HomeController.php | .ai/rules/controllers.md |
 | resources/css/** | .ai/rules/css.md |
+| app/Enums/LegalDocument.php | .ai/rules/enums.md |
 | tests/Feature/** | .ai/rules/feature.md |
 | .env.example, railway-start.sh | .ai/rules/general.md |
 | resources/js/** | .ai/rules/js.md |

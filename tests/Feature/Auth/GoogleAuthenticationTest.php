@@ -60,7 +60,7 @@ class GoogleAuthenticationTest extends TestCase
         // Google is a way in, never a way to sign up: registration collects the
         // role, school or business name and the terms, none of which Google
         // knows, so no account may appear out of a Google identity.
-        $this->assertDatabaseMissing('users', ['email' => 'ada@example.com']);
+        $this->assertDatabaseMissing('users', ['email' => 'adalovelace@gmail.com']);
         $this->assertSame(0, User::count());
     }
 
@@ -98,7 +98,7 @@ class GoogleAuthenticationTest extends TestCase
 
         $this->get(route('register'))->assertInertia(fn (Assert $page) => $page
             ->component('auth/register')
-            ->where('googleProfile.email', 'ada@example.com')
+            ->where('googleProfile.email', 'adalovelace@gmail.com')
             ->where('googleProfile.first_name', 'Ada')
             ->where('googleProfile.last_name', 'Lovelace'),
         );
@@ -120,12 +120,12 @@ class GoogleAuthenticationTest extends TestCase
 
         $response->assertSessionHasNoErrors();
 
-        $user = User::firstWhere('email', 'ada@example.com');
+        $user = User::firstWhere('email', 'adalovelace@gmail.com');
 
         $this->assertNotNull($user);
         $this->assertSame(UserRole::Client, $user->role);
         $this->assertSame('1234567890', $user->google_id);
-        $this->assertSame('ada@example.com', $user->google_email);
+        $this->assertSame('adalovelace@gmail.com', $user->google_email);
 
         // Google is how they sign in, so there is no password, and the address
         // needs no verification email.
@@ -136,6 +136,19 @@ class GoogleAuthenticationTest extends TestCase
         $this->assertNotNull($user->currentTeam);
 
         $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_a_google_account_outside_gmail_can_not_sign_up(): void
+    {
+        $this->startFlowFrom(route('google.redirect', ['intent' => 'register']));
+        $this->mockGoogleReturns($this->googleUser(['email' => 'ada@zenith-solutions.ph']));
+
+        $this->get(route('google.callback'))
+            ->assertRedirect(route('register'))
+            ->assertSessionHasErrors(['google' => 'Please use a Gmail address (ending in @gmail.com).']);
+
+        $this->get(route('register'))->assertInertia(fn (Assert $page) => $page->where('googleProfile', null));
+        $this->assertSame(0, User::count());
     }
 
     /**
@@ -180,7 +193,7 @@ class GoogleAuthenticationTest extends TestCase
         ])->assertSessionHasNoErrors();
 
         $this->assertSame(1, User::count());
-        $this->assertNotNull(User::firstWhere('email', 'ada@example.com'));
+        $this->assertNotNull(User::firstWhere('email', 'adalovelace@gmail.com'));
         $this->assertNull(User::firstWhere('email', 'someone.else@example.com'));
     }
 
@@ -189,7 +202,7 @@ class GoogleAuthenticationTest extends TestCase
         $this->post(route('register.store'), [
             'first_name' => 'Ada',
             'last_name' => 'Lovelace',
-            'email' => 'ada@example.com',
+            'email' => 'adalovelace@gmail.com',
             'role' => 'student',
             'school_email' => '02000123456@sti.edu.ph',
             'terms' => 'on',
@@ -200,7 +213,7 @@ class GoogleAuthenticationTest extends TestCase
 
     public function test_an_already_registered_account_can_not_be_registered_again(): void
     {
-        $student = User::factory()->student()->create(['email' => 'ada@example.com']);
+        $student = User::factory()->student()->create(['email' => 'adalovelace@gmail.com']);
 
         $this->startFlowFrom(route('google.redirect', ['intent' => 'register']));
         $this->mockGoogleReturns($this->googleUser());
@@ -220,7 +233,7 @@ class GoogleAuthenticationTest extends TestCase
 
     public function test_a_registered_student_can_sign_in_with_google(): void
     {
-        $student = User::factory()->student()->create(['email' => 'ada@example.com']);
+        $student = User::factory()->student()->create(['email' => 'adalovelace@gmail.com']);
 
         $this->startFlowFrom(route('google.redirect'));
         $this->mockGoogleReturns($this->googleUser());
@@ -235,7 +248,7 @@ class GoogleAuthenticationTest extends TestCase
 
     public function test_an_existing_account_is_linked_by_email_and_keeps_its_role(): void
     {
-        $client = User::factory()->client()->create(['email' => 'ada@example.com']);
+        $client = User::factory()->client()->create(['email' => 'adalovelace@gmail.com']);
 
         $this->startFlowFrom(route('google.redirect'));
         $this->mockGoogleReturns($this->googleUser());
@@ -243,7 +256,7 @@ class GoogleAuthenticationTest extends TestCase
         $this->get(route('google.callback'));
 
         $this->assertAuthenticatedAs($client);
-        $this->assertSame(1, User::where('email', 'ada@example.com')->count());
+        $this->assertSame(1, User::where('email', 'adalovelace@gmail.com')->count());
 
         $client->refresh();
 
@@ -257,10 +270,10 @@ class GoogleAuthenticationTest extends TestCase
 
     public function test_an_existing_account_is_matched_regardless_of_email_casing(): void
     {
-        $client = User::factory()->client()->create(['email' => 'ada@example.com']);
+        $client = User::factory()->client()->create(['email' => 'adalovelace@gmail.com']);
 
         $this->startFlowFrom(route('google.redirect'));
-        $this->mockGoogleReturns($this->googleUser(['email' => 'ADA@Example.com']));
+        $this->mockGoogleReturns($this->googleUser(['email' => 'AdaLovelace@Gmail.com']));
 
         $this->get(route('google.callback'));
 
@@ -270,7 +283,7 @@ class GoogleAuthenticationTest extends TestCase
 
     public function test_a_deactivated_account_signs_in_with_google_to_its_settings(): void
     {
-        $user = User::factory()->client()->deactivated()->create(['email' => 'ada@example.com']);
+        $user = User::factory()->client()->deactivated()->create(['email' => 'adalovelace@gmail.com']);
 
         $this->startFlowFrom(route('google.redirect'));
         $this->mockGoogleReturns($this->googleUser());
@@ -283,7 +296,7 @@ class GoogleAuthenticationTest extends TestCase
 
     public function test_an_administrator_can_not_sign_in_through_the_public_portal(): void
     {
-        $admin = User::factory()->admin()->create(['email' => 'ada@example.com']);
+        $admin = User::factory()->admin()->create(['email' => 'adalovelace@gmail.com']);
 
         $this->startFlowFrom(route('google.redirect'));
         $this->mockGoogleReturns($this->googleUser());
@@ -398,7 +411,7 @@ class GoogleAuthenticationTest extends TestCase
             'id' => '1234567890',
             'name' => 'Ada Lovelace',
             'nickname' => null,
-            'email' => 'ada@example.com',
+            'email' => 'adalovelace@gmail.com',
             'avatar' => 'https://example.com/avatar.jpg',
         ], $attributes));
     }

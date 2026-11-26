@@ -51,6 +51,9 @@ export default function PostingReviewList({
     const decide = (slug: string, status: 'open' | 'closed') =>
         router.patch(update.url(slug), { status }, { preserveScroll: true });
 
+    /* The posting whose full details are open in the popup. */
+    const [viewing, setViewing] = useState<AdminPosting | null>(null);
+
     /* Remove asks why first: the reason is what the client is told. */
     const [toRemove, setToRemove] = useState<AdminPosting | null>(null);
     const [reason, setReason] = useState('');
@@ -93,7 +96,8 @@ export default function PostingReviewList({
             <div>
                 <h6 style={{ margin: 0 }}>Postings</h6>
                 <div style={{ fontSize: 12.5, color: MUTED(55) }}>
-                    A posting reaches students only once it is approved here
+                    Postings go live when the client publishes them. Open one to
+                    read it in full, and remove any that break the rules
                     {waiting > 0 ? ` — ${waiting} waiting` : ''}
                 </div>
             </div>
@@ -124,9 +128,18 @@ export default function PostingReviewList({
                         }}
                     >
                         <div style={{ marginRight: 'auto', minWidth: 0 }}>
-                            <div style={{ fontWeight: 600 }}>
+                            <button
+                                type="button"
+                                onClick={() => setViewing(posting)}
+                                data-test="view-posting"
+                                style={{
+                                    fontWeight: 600,
+                                    textAlign: 'left',
+                                    cursor: 'pointer',
+                                }}
+                            >
                                 {posting.title}
-                            </div>
+                            </button>
                             <div style={{ fontSize: 12, color: MUTED(60) }}>
                                 {posting.business}
                                 {posting.city
@@ -178,18 +191,25 @@ export default function PostingReviewList({
                     {/* A build under way, delivered or withdrawn is not the
                         queue's to reopen or close: doing so left a running
                         project unable to be completed. */}
-                    {posting.isModeratable && (
-                        <div style={{ display: 'flex', gap: 8, marginTop: 2 }}>
-                            {posting.status !== 'open' && (
-                                <Btn
-                                    variant="primary"
-                                    onClick={() => decide(posting.slug, 'open')}
-                                >
-                                    {posting.awaitingDecision
-                                        ? 'Approve'
-                                        : 'Reopen'}
-                                </Btn>
-                            )}
+                    <div style={{ display: 'flex', gap: 8, marginTop: 2 }}>
+                        <Btn
+                            variant="secondary"
+                            data-test="view-posting-details"
+                            onClick={() => setViewing(posting)}
+                        >
+                            View details
+                        </Btn>
+                        {posting.isModeratable && posting.status !== 'open' && (
+                            <Btn
+                                variant="primary"
+                                onClick={() => decide(posting.slug, 'open')}
+                            >
+                                {posting.awaitingDecision
+                                    ? 'Approve'
+                                    : 'Reopen'}
+                            </Btn>
+                        )}
+                        {posting.isModeratable && (
                             <Btn
                                 variant="ghost"
                                 data-test="remove-posting"
@@ -197,10 +217,15 @@ export default function PostingReviewList({
                             >
                                 Remove
                             </Btn>
-                        </div>
-                    )}
+                        )}
+                    </div>
                 </div>
             ))}
+
+            <PostingDetailsDialog
+                posting={viewing}
+                onClose={() => setViewing(null)}
+            />
 
             <PageNumbers
                 page={page}
@@ -262,5 +287,160 @@ export default function PostingReviewList({
                 </DialogContent>
             </Dialog>
         </section>
+    );
+}
+
+/**
+ * Everything the client entered for a posting, read in a popup.
+ *
+ * The card above shows a shortened description; this is the whole of it, with
+ * the objectives and the details from the posting form, so an administrator
+ * reviewing a report reads what the client actually wrote.
+ */
+function PostingDetailsDialog({
+    posting,
+    onClose,
+}: {
+    posting: AdminPosting | null;
+    onClose: () => void;
+}) {
+    return (
+        <Dialog
+            open={posting !== null}
+            onOpenChange={(open) => {
+                if (!open) {
+                    onClose();
+                }
+            }}
+        >
+            <DialogContent
+                className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"
+                data-test="posting-details-dialog"
+            >
+                {posting && (
+                    <>
+                        <DialogHeader>
+                            <DialogTitle>{posting.title}</DialogTitle>
+                            <DialogDescription>
+                                {posting.business}
+                                {posting.city ? ` · ${posting.city}` : ''}
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <dl
+                            style={{
+                                display: 'grid',
+                                gridTemplateColumns:
+                                    'repeat(auto-fit, minmax(150px, 1fr))',
+                                gap: 12,
+                                margin: 0,
+                            }}
+                        >
+                            <Detail label="Status">
+                                <Tag
+                                    variant={
+                                        STATUS_VARIANT[posting.status] ??
+                                        'neutral'
+                                    }
+                                >
+                                    {posting.statusLabel}
+                                </Tag>
+                            </Detail>
+                            <Detail label="Category">{posting.category}</Detail>
+                            <Detail label="Industry">
+                                {posting.industry ?? 'Not given'}
+                            </Detail>
+                            <Detail label="Published">
+                                {posting.publishedAt ?? 'Not published'}
+                            </Detail>
+                        </dl>
+
+                        <Section title="Project description">
+                            {posting.fullDescription}
+                        </Section>
+
+                        <Section title="Objectives">
+                            {posting.objectives ?? 'No objectives were given.'}
+                        </Section>
+
+                        <div style={{ display: 'grid', gap: 6 }}>
+                            <span style={{ fontSize: 12, color: MUTED(55) }}>
+                                Skills
+                            </span>
+                            <div
+                                style={{
+                                    display: 'flex',
+                                    gap: 8,
+                                    flexWrap: 'wrap',
+                                }}
+                            >
+                                {posting.skills.length === 0 ? (
+                                    <span
+                                        style={{
+                                            fontSize: 12.5,
+                                            color: MUTED(55),
+                                        }}
+                                    >
+                                        No skills listed.
+                                    </span>
+                                ) : (
+                                    posting.skills.map((skill) => (
+                                        <Tag key={skill} variant="outline">
+                                            {skill}
+                                        </Tag>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+
+                        <DialogFooter className="gap-3">
+                            <DialogClose asChild>
+                                <Button variant="secondary">Close</Button>
+                            </DialogClose>
+                        </DialogFooter>
+                    </>
+                )}
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function Detail({
+    label,
+    children,
+}: {
+    label: string;
+    children: React.ReactNode;
+}) {
+    return (
+        <div style={{ display: 'grid', gap: 4, minWidth: 0 }}>
+            <dt style={{ fontSize: 12, color: MUTED(55) }}>{label}</dt>
+            <dd style={{ margin: 0, fontSize: 13 }}>{children}</dd>
+        </div>
+    );
+}
+
+function Section({
+    title,
+    children,
+}: {
+    title: string;
+    children: React.ReactNode;
+}) {
+    return (
+        <div style={{ display: 'grid', gap: 6 }}>
+            <span style={{ fontSize: 12, color: MUTED(55) }}>{title}</span>
+            <p
+                style={{
+                    margin: 0,
+                    fontSize: 13,
+                    lineHeight: 1.6,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                }}
+            >
+                {children}
+            </p>
+        </div>
     );
 }
