@@ -140,27 +140,27 @@ class TaskProgressTest extends TestCase
         $this->actingAs($student)
             ->get(route('dashboard', ['current_team' => $student->currentTeam]))
             ->assertInertia(fn (Assert $page) => $page
-                ->where('project.progress', 60)
-                ->where('project.verifiedCount', 3)
-                ->where('project.taskCount', 5)
-                ->where('project.currentPhase', 'Build')
-                ->where('project.nextMilestone.title', 'Turnover')
-                ->where('project.phases.0.isDone', true)
-                ->where('project.phases.1.progress', 33));
+                ->where('projects.0.progress', 60)
+                ->where('projects.0.verifiedCount', 3)
+                ->where('projects.0.taskCount', 5)
+                ->where('projects.0.currentPhase', 'Build')
+                ->where('projects.0.nextMilestone.title', 'Turnover')
+                ->where('projects.0.phases.0.isDone', true)
+                ->where('projects.0.phases.1.progress', 33));
 
         $this->actingAs($client)
             ->get(route('client.dashboard', ['current_team' => $client->currentTeam]), [
                 'X-Inertia' => 'true',
                 'X-Inertia-Version' => app(HandleInertiaRequests::class)->version(request()),
                 'X-Inertia-Partial-Component' => 'client/dashboard',
-                'X-Inertia-Partial-Data' => 'currentProject',
+                'X-Inertia-Partial-Data' => 'currentProjects',
             ])
             ->assertOk()
-            ->assertJsonPath('props.currentProject.progress', 60)
-            ->assertJsonPath('props.currentProject.verifiedCount', 3)
-            ->assertJsonPath('props.currentProject.taskCount', 5)
-            ->assertJsonPath('props.currentProject.currentPhase', 'Build')
-            ->assertJsonPath('props.currentProject.milestones.1.progress', 33);
+            ->assertJsonPath('props.currentProjects.0.progress', 60)
+            ->assertJsonPath('props.currentProjects.0.verifiedCount', 3)
+            ->assertJsonPath('props.currentProjects.0.taskCount', 5)
+            ->assertJsonPath('props.currentProjects.0.currentPhase', 'Build')
+            ->assertJsonPath('props.currentProjects.0.milestones.1.progress', 33);
     }
 
     public function test_a_planned_date_moves_the_next_milestone_due_date(): void

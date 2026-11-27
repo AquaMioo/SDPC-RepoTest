@@ -193,7 +193,8 @@ class OneInvitationAtATimeTest extends TestCase
                 'project' => $project,
             ]), ['user_id' => $student->id])
             ->assertSessionHasErrors([
-                'user_id' => $student->name.' has already accepted an invitation from another client, so they cannot be invited right now. They become available again once that project is finished.',
+                /* Tier I: one active project fills every slot (StudentTier). */
+                'user_id' => $student->name.' already has 1 of 1 active project (Tier I), so they cannot take another until it is completed. They can be invited once a slot opens.',
             ]);
 
         $this->assertSame(0, $project->applications()->count());

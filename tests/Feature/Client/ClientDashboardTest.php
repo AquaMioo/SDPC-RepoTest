@@ -249,22 +249,22 @@ class ClientDashboardTest extends TestCase
             ]);
         }
 
-        $this->partialDashboard($client, $team, 'currentProject')
-            ->assertJsonPath('props.currentProject.progress', 67)
-            ->assertJsonPath('props.currentProject.verifiedCount', 2)
-            ->assertJsonPath('props.currentProject.submittedCount', 1)
-            ->assertJsonPath('props.currentProject.taskCount', 3)
-            ->assertJsonCount(4, 'props.currentProject.milestones')
-            ->assertJsonPath('props.currentProject.milestones.3.isTurnover', true)
-            ->assertJsonPath('props.currentProject.milestones.0.isTurnover', false);
+        $this->partialDashboard($client, $team, 'currentProjects')
+            ->assertJsonPath('props.currentProjects.0.progress', 67)
+            ->assertJsonPath('props.currentProjects.0.verifiedCount', 2)
+            ->assertJsonPath('props.currentProjects.0.submittedCount', 1)
+            ->assertJsonPath('props.currentProjects.0.taskCount', 3)
+            ->assertJsonCount(4, 'props.currentProjects.0.milestones')
+            ->assertJsonPath('props.currentProjects.0.milestones.3.isTurnover', true)
+            ->assertJsonPath('props.currentProjects.0.milestones.0.isTurnover', false);
     }
 
     public function test_the_overview_has_no_current_project_without_an_agreement(): void
     {
         [$client, $team] = $this->teamWithProject();
 
-        $this->partialDashboard($client, $team, 'currentProject')
-            ->assertJsonPath('props.currentProject', null);
+        $this->partialDashboard($client, $team, 'currentProjects')
+            ->assertJsonPath('props.currentProjects', []);
     }
 
     public function test_the_overview_lists_the_accepted_students_as_the_project_team(): void

@@ -42,17 +42,8 @@ class ClientDashboardController extends Controller
 
         return Inertia::render('client/dashboard', [
             'userName' => $request->user()->name,
-            /*
-             * The post button is the one thing on this screen the posting cap
-             * can take away, so it has to know before it renders.
-             */
+            /* Clients post as many projects as they need; only the team permission decides. */
             'canPostProject' => Gate::allows('create', Project::class),
-            /*
-             * The posting holding the team's one slot, so a disabled "Post a
-             * Job" can say what it is waiting on rather than disappearing
-             * (owner, 2026-10-18).
-             */
-            'postingSlot' => $this->postingSlot($team),
             /*
              * Clients no longer pass through the generic dashboard, so the
              * invitation prompt has to travel with them.
@@ -65,7 +56,7 @@ class ClientDashboardController extends Controller
              * Deferred so the frame paints first: each of these walks the
              * agreement and its milestones.
              */
-            'currentProject' => Inertia::defer(fn () => $this->currentProject($team)),
+            'currentProjects' => Inertia::defer(fn () => $this->currentProjects($team)),
             'projectTeam' => Inertia::defer(fn () => $this->projectTeam($team)),
             'calendarEvents' => Inertia::defer(fn () => $this->calendarEvents($team)),
             /*
@@ -78,44 +69,37 @@ class ClientDashboardController extends Controller
     }
 
     /**
-     * The team's unfinished posting, which is what keeps it from posting another.
+     * Every project the team is running, each with its task progress.
      *
-     * @return array{title: string, statusLabel: string, url: string}|null
+     * A client runs as many projects at once as it likes, so the Project
+     * progress panel takes a list and switches between them. Progress comes
+     * from each signed agreement rather than the posting, and is the same
+     * Granular Task Completion figure Project Management shows — both read
+     * SummariseProgress. Empty when there is no live agreement, and the panel
+     * says so rather than drawing an empty ring.
+     *
+     * @return list<array<string, mixed>>
      */
-    protected function postingSlot(Team $team): ?array
+    protected function currentProjects(Team $team): array
     {
-        $project = Project::query()->forTeam($team)->unfinished()->latest('id')->first();
-
-        return $project === null ? null : [
-            'title' => $project->title,
-            'statusLabel' => $project->status->label(),
-            'url' => route('projects.show', ['current_team' => $team->slug, 'project' => $project->slug]),
-        ];
-    }
-
-    /**
-     * The posting the team is running, with its task progress.
-     *
-     * Progress comes from the signed agreement rather than the posting, and
-     * is the same Granular Task Completion figure Project Management shows —
-     * both read SummariseProgress. Null when there is no live agreement, and
-     * the panel says so rather than drawing an empty ring.
-     *
-     * @return array<string, mixed>|null
-     */
-    protected function currentProject(Team $team): ?array
-    {
-        $agreement = Agreement::query()
+        return Agreement::query()
             ->where('team_id', $team->id)
             ->where('status', AgreementStatus::Active)
             ->with(['project', 'milestones.tasks'])
             ->latest('id')
-            ->first();
+            ->get()
+            ->map(fn (Agreement $agreement): array => $this->presentProject($agreement))
+            ->values()
+            ->all();
+    }
 
-        if ($agreement === null) {
-            return null;
-        }
-
+    /**
+     * One running project for the Project progress panel.
+     *
+     * @return array<string, mixed>
+     */
+    protected function presentProject(Agreement $agreement): array
+    {
         $summary = app(SummariseProgress::class)->handle($agreement);
 
         /*
@@ -175,6 +159,7 @@ class ClientDashboardController extends Controller
                 $rows = [$this->teamMember(
                     $student,
                     $student->studentProfile?->headline ?? $application->project->title,
+                    $application->project->slug,
                 )];
 
                 foreach ($student->teammates() as $teammate) {
@@ -183,13 +168,23 @@ class ClientDashboardController extends Controller
 
                     $rows[] = $this->teamMember(
                         $teammate,
-                        $membership->role->label(),
+                        $membership->jobTitle(),
+                        $application->project->slug,
                     );
                 }
 
                 return $rows;
             })
-            ->unique('id')
+            /*
+             * One row per person, listing every one of the team's projects
+             * they are on, so the panel can show the team of whichever
+             * project is selected when the business runs several.
+             */
+            ->groupBy('id')
+            ->map(fn ($rows): array => [
+                ...$rows->first(),
+                'projects' => $rows->pluck('projects')->flatten()->unique()->values()->all(),
+            ])
             ->values()
             ->all();
     }
@@ -199,7 +194,7 @@ class ClientDashboardController extends Controller
      *
      * @return array<string, mixed>
      */
-    protected function teamMember(User $student, string $role): array
+    protected function teamMember(User $student, string $role, string $projectSlug): array
     {
         return [
             'id' => $student->id,
@@ -208,6 +203,8 @@ class ClientDashboardController extends Controller
             'role' => $role,
             /* Presence, not membership: see User::isOnline(). */
             'isOnline' => $student->isOnline(),
+            /* The slugs of the business's projects this person works on. */
+            'projects' => [$projectSlug],
         ];
     }
 
@@ -232,7 +229,7 @@ class ClientDashboardController extends Controller
                     ->where('status', AgreementStatus::Active),
             )
             ->where(fn (Builder $query) => $query->whereNotNull('ends_on')->orWhereNotNull('planned_ends_on'))
-            ->with('agreement.project:id,slug')
+            ->with('agreement.project:id,slug,title')
             ->get()
             ->map(fn (AgreementMilestone $milestone): array => [
                 'id' => $milestone->id,
@@ -241,6 +238,8 @@ class ClientDashboardController extends Controller
                 'date' => $milestone->scheduledEndsOn()?->toDateString(),
                 'label' => $milestone->scheduledEndsOn()?->format('j M Y'),
                 'projectSlug' => $milestone->agreement->project->slug,
+                /* Which project it belongs to, when the business runs several. */
+                'projectTitle' => $milestone->agreement->project->title,
                 'isDone' => $milestone->status === MilestoneStatus::Approved,
             ]);
 
@@ -254,7 +253,7 @@ class ClientDashboardController extends Controller
             ->whereHas('milestone.agreement', fn (Builder $query) => $query
                 ->where('team_id', $team->id)
                 ->where('status', AgreementStatus::Active))
-            ->with(['milestone.agreement.project:id,slug', 'pendingDeadlineRequest'])
+            ->with(['milestone.agreement.project:id,slug,title', 'pendingDeadlineRequest'])
             ->get();
 
         $taskEvents = $tasks->map(fn (AgreementTask $task): array => [
@@ -264,6 +263,7 @@ class ClientDashboardController extends Controller
             'date' => $task->due_on?->toDateString(),
             'label' => $task->due_on?->format('j M Y'),
             'projectSlug' => $task->milestone->agreement->project->slug,
+            'projectTitle' => $task->milestone->agreement->project->title,
             'isDone' => $task->status === TaskStatus::Verified,
         ]);
 
@@ -276,6 +276,7 @@ class ClientDashboardController extends Controller
                 'date' => $task->pendingDeadlineRequest->proposed_on->toDateString(),
                 'label' => $task->pendingDeadlineRequest->proposed_on->format('j M Y'),
                 'projectSlug' => $task->milestone->agreement->project->slug,
+                'projectTitle' => $task->milestone->agreement->project->title,
                 'isDone' => false,
             ]);
 

@@ -9,7 +9,6 @@ use App\Enums\AddendumPaymentStatus;
 use App\Enums\AgreementStatus;
 use App\Enums\ContractRequestType;
 use App\Enums\DeadlineRequestStatus;
-use App\Enums\TeamRole;
 use App\Http\Controllers\Controller;
 use App\Models\Addendum;
 use App\Models\Agreement;
@@ -19,6 +18,7 @@ use App\Models\DeadlineChangeRequest;
 use App\Models\Membership;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\StudentTier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
@@ -103,11 +103,12 @@ class ProjectManagementController extends Controller
                 'complete' => $selected !== null && Gate::allows('complete', $selected),
             ],
             /*
-             * Tied to a build, their own or their team's. The screen then hides
-             * the applications list and every "find more work" way out, the
-             * way a client with a build in progress is not offered new posting.
+             * Every project slot the student's tier allows is in use, their
+             * own or their team's (StudentTier). The screen then hides the
+             * applications list and every "find more work" way out; a Tier II
+             * student with a slot left keeps them.
              */
-            'isLocked' => $isStudentSide && $user->isLockedToProject(),
+            'isLocked' => $isStudentSide && StudentTier::isAtCapacity($user),
             /*
              * Where the locked page points: the agreement still being
              * negotiated, if there is one, so "sign it to unlock this" is one
@@ -170,13 +171,12 @@ class ProjectManagementController extends Controller
         }
 
         /*
-         * The student themselves, plus whoever owns the team in the URL — on a
-         * teammate's team that is the teammate, whose signed build this
-         * student works on with them.
+         * The student themselves, plus everyone on the team in the URL: the
+         * builds any teammate signed are the team's work, and a Project
+         * Manager transfer must not take them off anybody's screen.
          */
         $ownerIds = Membership::query()
             ->where('team_id', $currentTeam->id)
-            ->where('role', TeamRole::Owner->value)
             ->pluck('user_id');
 
         return $query->whereIn('student_id', $ownerIds->push($user->id)->unique()->all());

@@ -1,3 +1,5 @@
+import type { StudentTierSummary } from './tier';
+
 export type SelectOption = {
     value: string;
     label: string;
@@ -51,6 +53,8 @@ export type StudentCard = {
     insight: string | null;
     matchedSkills: string[];
     missingSkills: string[];
+    /** Tier and active-project slots; a full student stays listed. */
+    capacity: StudentTierSummary;
 };
 
 export type Paginated<T> = {

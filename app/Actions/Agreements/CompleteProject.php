@@ -31,7 +31,8 @@ use Illuminate\Validation\ValidationException;
  * Completing is also rating (owner, 2026-10-09): the client's 1-5 rating and
  * optional feedback are written, permanently, for every student on each
  * agreement completed — the signer and their teammates — whose
- * completed_projects_count goes up by one (HiringRule reads it) and whose
+ * completed_projects_count goes up by one (a project_ratings row is what lifts
+ * them to Tier II, unless the build ended by termination — StudentTier) and whose
  * rating average is recalculated.
  *
  * Completed, not Archived. Archived means a posting the client withdrew

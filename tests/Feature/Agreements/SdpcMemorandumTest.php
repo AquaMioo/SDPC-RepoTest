@@ -121,8 +121,9 @@ class SdpcMemorandumTest extends TestCase
                     $this->assertCount(5, $viii['blocks'][0]['items'][1]['lettered']);
                     $this->assertSame('Cause(s) of the breach incident', $viii['blocks'][0]['items'][1]['lettered'][0]);
 
+                    /* Revision 2 adds two terms after Duration (MemorandumRevisionTest). */
                     $ix = $sections->firstWhere('numeral', 'IX');
-                    $this->assertCount(3, $ix['blocks'][0]['items']);
+                    $this->assertCount(5, $ix['blocks'][0]['items']);
                     $this->assertStringStartsWith('**Termination:**', $ix['blocks'][0]['items'][1]['text']);
 
                     /* Additions continue the numbering in every open section. */
@@ -532,8 +533,9 @@ class SdpcMemorandumTest extends TestCase
             ->assertHeader('Content-Type', 'application/pdf')
             ->assertDownload($agreement->reference.' Memorandum of Agreement.pdf');
 
+        /* A new agreement is written in revision 2, which has its own form. */
         $this->assertSame(
-            file_get_contents(resource_path('documents/sdpc-memorandum-of-agreement.pdf')),
+            file_get_contents(resource_path('documents/sdpc-memorandum-of-agreement-r2.pdf')),
             file_get_contents($response->baseResponse->getFile()->getPathname()),
         );
     }

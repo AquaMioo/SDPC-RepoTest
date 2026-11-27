@@ -15,6 +15,7 @@ import { Tag } from '@/components/sdpc/tag';
 import WarningNotice from '@/components/sdpc/warning-notice';
 import { useCurrentTeam } from '@/hooks/use-current-team';
 import { index as boardIndex, show as boardShow } from '@/routes/student/board';
+import type { StudentTierSummary } from '@/types';
 
 const MUTED = (pct: number) =>
     `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
@@ -52,8 +53,10 @@ type Props = {
     capstone: { title: string; description: string };
     sorts: { value: string; label: string }[];
     canApply: boolean;
-    /** One student, one build — true while they already have work. */
+    /** True while every project slot the student's tier allows is in use. */
     holdsProjectInHand: boolean;
+    /** Tier I or II and the active-project slots in use. */
+    tier: StudentTierSummary;
     matchingEnabled?: boolean;
     highlight?: {
         title: string;
@@ -79,6 +82,7 @@ export default function FindClients({
     sorts,
     canApply,
     holdsProjectInHand,
+    tier,
     matchingEnabled,
     highlight,
 }: Props) {
@@ -144,6 +148,15 @@ export default function FindClients({
                             Projects posted by businesses in San Jose Del Monte
                         </div>
                     </div>
+
+                    {/* The student's tier and slots, always in view. */}
+                    <Tag
+                        variant={tier.atCapacity ? 'outline' : 'accent'}
+                        data-test="student-tier"
+                    >
+                        {tier.label} · {tier.active}/{tier.max} active{' '}
+                        {tier.max === 1 ? 'project' : 'projects'}
+                    </Tag>
                 </div>
 
                 {!canApply && (
@@ -155,12 +168,13 @@ export default function FindClients({
                     </Panel>
                 )}
 
-                {/* Browsing stays open while they build — applying does not. */}
+                {/* Browsing stays open at capacity — applying does not.
+                    Shown only once every slot the tier allows is in use. */}
                 {canApply && holdsProjectInHand && (
                     <WarningNotice style={{ marginBottom: 18 }}>
-                        You&rsquo;re already working on a project. You can still
-                        look around, and you can apply again once it&rsquo;s
-                        finished.
+                        {tier.tier === 1
+                            ? `${tier.label}: ${tier.active}/${tier.max} active project. Complete it to unlock Tier II and work on up to 3 projects at once. You can still look around.`
+                            : `${tier.label}: ${tier.active}/${tier.max} active projects reached. You can apply again once one of them is completed. You can still look around.`}
                     </WarningNotice>
                 )}
 

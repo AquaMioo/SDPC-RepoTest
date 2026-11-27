@@ -1,5 +1,12 @@
 export type TeamRole = 'owner' | 'admin' | 'member';
 
+/** The four jobs on a student team, one holder each (App\Enums\StudentTeamRole). */
+export type StudentTeamRole =
+    | 'project_manager'
+    | 'programmer'
+    | 'system_analyst'
+    | 'quality_assurance_specialist';
+
 export type Team = {
     id: number;
     name: string;
@@ -21,6 +28,9 @@ export type TeamMember = {
     avatarUrl?: string | null;
     role: TeamRole;
     role_label: string;
+    /** Their student team role, or null while unassigned (and on a client's team). */
+    teamRole?: StudentTeamRole | null;
+    teamRoleLabel?: string;
 };
 
 export type TeamInvitation = {
@@ -56,6 +66,6 @@ export type TeamPermissions = {
 };
 
 export type RoleOption = {
-    value: TeamRole;
+    value: TeamRole | StudentTeamRole;
     label: string;
 };

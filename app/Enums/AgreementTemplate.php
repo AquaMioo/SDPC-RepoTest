@@ -38,11 +38,16 @@ enum AgreementTemplate: string
     /**
      * The school's blank form for this wording, for printing and signing by
      * hand, or null when the wording never had one.
+     *
+     * The SDPC memorandum has one form per revision of its wording
+     * (agreements.moa_revision): revision 2 adds two Section IX terms.
      */
-    public function blankForm(): ?string
+    public function blankForm(int $revision = 1): ?string
     {
         return match ($this) {
-            self::SdpcMemorandum => resource_path('documents/sdpc-memorandum-of-agreement.pdf'),
+            self::SdpcMemorandum => $revision >= 2
+                ? resource_path('documents/sdpc-memorandum-of-agreement-r2.pdf')
+                : resource_path('documents/sdpc-memorandum-of-agreement.pdf'),
             self::Memorandum => resource_path('documents/memorandum-of-agreement.pdf'),
             self::Clauses => null,
         };

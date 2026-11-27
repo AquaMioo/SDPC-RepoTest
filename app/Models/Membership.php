@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,12 +14,13 @@ use Illuminate\Support\Carbon;
  * @property int $team_id
  * @property int $user_id
  * @property TeamRole $role
+ * @property StudentTeamRole|null $team_role
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Team $team
  * @property-read User $user
  */
-#[Fillable(['team_id', 'user_id', 'role'])]
+#[Fillable(['team_id', 'user_id', 'role', 'team_role'])]
 class Membership extends Pivot
 {
     /**
@@ -56,6 +58,17 @@ class Membership extends Pivot
     }
 
     /**
+     * The job title this member holds on a student team, for display.
+     *
+     * The team role (Project Manager, Programmer, System Analyst, Quality
+     * Assurance Specialist) when one is assigned; "Unassigned" otherwise.
+     */
+    public function jobTitle(): string
+    {
+        return $this->team_role?->label() ?? __('Unassigned');
+    }
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
@@ -64,6 +77,7 @@ class Membership extends Pivot
     {
         return [
             'role' => TeamRole::class,
+            'team_role' => StudentTeamRole::class,
         ];
     }
 }

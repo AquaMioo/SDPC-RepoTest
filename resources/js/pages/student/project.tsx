@@ -12,6 +12,7 @@ import {
     apply as boardApply,
     index as boardIndex,
 } from '@/routes/student/board';
+import type { StudentTierSummary } from '@/types';
 
 const MUTED = (pct: number) =>
     `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
@@ -46,8 +47,10 @@ type Props = {
         appliedAt: string | null;
     } | null;
     canApply: boolean;
-    /** One student, one build — true while they already have work. */
+    /** True while every project slot the student's tier allows is in use. */
     holdsProjectInHand: boolean;
+    /** Tier I or II and the active-project slots in use. */
+    tier: StudentTierSummary;
     /** The posting's id, which is what a report names. */
     projectId: number;
     reportCategories: { value: string; label: string }[];
@@ -61,6 +64,7 @@ export default function StudentProject({
     application,
     canApply,
     holdsProjectInHand,
+    tier,
     projectId,
     reportCategories,
 }: Props) {
@@ -306,8 +310,9 @@ export default function StudentProject({
                             </span>
                         ) : holdsProjectInHand ? (
                             <span style={{ fontSize: 12.5, color: MUTED(70) }}>
-                                You already have a project in hand. Finish it
-                                before taking on another.
+                                {tier.tier === 1
+                                    ? `${tier.label}: ${tier.active}/${tier.max} active project. Complete it to unlock Tier II and take on up to 3 at once.`
+                                    : `${tier.label}: ${tier.active}/${tier.max} active projects reached. Complete one before taking on another.`}
                             </span>
                         ) : (
                             <span style={{ fontSize: 12.5, color: MUTED(70) }}>

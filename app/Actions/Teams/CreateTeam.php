@@ -2,6 +2,7 @@
 
 namespace App\Actions\Teams;
 
+use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
 use App\Models\Team;
 use App\Models\User;
@@ -23,6 +24,8 @@ class CreateTeam
             $membership = $team->memberships()->create([
                 'user_id' => $user->id,
                 'role' => TeamRole::Owner,
+                /* A student registering, or left on their own, leads their team as its Project Manager. */
+                'team_role' => $user->isStudent() ? StudentTeamRole::ProjectManager : null,
             ]);
 
             $user->switchTeam($team);

@@ -14,6 +14,7 @@ import { AnnouncementCarousel } from '@/components/announcement-carousel';
 import type { AnnouncementImage } from '@/components/announcement-carousel';
 import PendingInvitationsModal from '@/components/pending-invitations-modal';
 import { Btn } from '@/components/sdpc/btn';
+import { Select } from '@/components/sdpc/input';
 import { Panel } from '@/components/sdpc/panel';
 import { Tag } from '@/components/sdpc/tag';
 import { UpcomingMeetingsPanel } from '@/components/sdpc/upcoming-meetings';
@@ -23,7 +24,7 @@ import { usePendingInvitations } from '@/hooks/use-pending-invitations';
 import { localDateKey, whenLabel } from '@/lib/meeting-time';
 import { projectManagement } from '@/routes';
 import { index as studentBoard } from '@/routes/student/board';
-import type { DashboardInvitation } from '@/types';
+import type { DashboardInvitation, StudentTierSummary } from '@/types';
 
 const MUTED = (pct: number) =>
     `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
@@ -72,30 +73,39 @@ function monthGrid(first: Date, today: string): CalendarDay[] {
     });
 }
 
-type Props = {
-    project: {
+type DashboardProject = {
+    title: string;
+    slug: string;
+    client: string;
+    dueDate: string | null;
+    statusLabel: string;
+    /** Tasks the client verified over every task; null before signing. */
+    progress: number | null;
+    verifiedCount: number | null;
+    submittedCount: number | null;
+    taskCount: number | null;
+    currentPhase: string | null;
+    nextMilestone: { title: string; dueOn: string | null } | null;
+    phases: {
+        id: number;
         title: string;
-        slug: string;
-        client: string;
-        dueDate: string | null;
-        statusLabel: string;
-        /** Tasks the client verified over every task; null before signing. */
-        progress: number | null;
-        verifiedCount: number | null;
-        submittedCount: number | null;
-        taskCount: number | null;
-        currentPhase: string | null;
-        nextMilestone: { title: string; dueOn: string | null } | null;
-        phases: {
-            id: number;
-            title: string;
-            /** Turnover: never counted in the percentage, so it gets no bar. */
-            isTurnover: boolean;
-            progress: number;
-            isDone: boolean;
-        }[];
-        team: { name: string; role: string | null; isAvailable: boolean }[];
-    } | null;
+        /** Turnover: never counted in the percentage, so it gets no bar. */
+        isTurnover: boolean;
+        progress: number;
+        isDone: boolean;
+    }[];
+    team: { name: string; role: string | null; isAvailable: boolean }[];
+    agreementId: number | null;
+};
+
+type Props = {
+    /**
+     * Every project the student and their team are on, newest first. A Tier
+     * II student can be on up to three; the panels switch between them.
+     */
+    projects: DashboardProject[];
+    /** Tier I or II and the active-project slots in use. */
+    tier: StudentTierSummary;
     /** The agreed milestone dates, every month's, as YYYY-MM-DD → label. */
     calendar: { marks: Record<string, string> };
     /** The pictures the administrator posted (owner, 2026-10-18). */
@@ -117,7 +127,8 @@ type Props = {
  * what is missing rather than someone else's numbers.
  */
 export default function StudentDashboard({
-    project,
+    projects,
+    tier,
     calendar,
     announcement,
     pendingInvitations = [],
@@ -127,6 +138,11 @@ export default function StudentDashboard({
     const currentTeam = useCurrentTeam();
     const [showInvitations, setShowInvitations] =
         usePendingInvitations(pendingInvitations);
+    const [selectedSlug, setSelectedSlug] = useState(projects[0]?.slug ?? '');
+    const project =
+        projects.find((each) => each.slug === selectedSlug) ??
+        projects[0] ??
+        null;
 
     return (
         <>
@@ -160,6 +176,15 @@ export default function StudentDashboard({
                         </div>
                     </div>
 
+                    {/* Tier and slots, beside the way to more work. */}
+                    <Tag
+                        variant={tier.atCapacity ? 'outline' : 'accent'}
+                        data-test="student-tier"
+                    >
+                        {tier.label} · {tier.active}/{tier.max} active{' '}
+                        {tier.max === 1 ? 'project' : 'projects'}
+                    </Tag>
+
                     {/* The student module this was waiting for shipped; the
                         board is the screen it always meant to open. */}
                     <Btn asChild variant="primary">
@@ -175,6 +200,40 @@ export default function StudentDashboard({
                  * design's calendar-plus-two only on a desktop. Three fixed
                  * columns at 375px put the whole row past the viewport edge.
                  */}
+                {/* Several projects at once (Tier II): pick which one the
+                    progress and team panels show. The calendar and meetings
+                    already cover all of them. */}
+                {projects.length > 1 && (
+                    <div
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            marginBottom: 14,
+                            flexWrap: 'wrap',
+                        }}
+                    >
+                        <span style={{ fontSize: 12.5, color: MUTED(65) }}>
+                            Showing
+                        </span>
+                        <Select
+                            aria-label="Choose a project"
+                            value={project?.slug ?? ''}
+                            onChange={(event) =>
+                                setSelectedSlug(event.target.value)
+                            }
+                            style={{ width: 'auto', maxWidth: '100%' }}
+                            data-test="dashboard-project-switcher"
+                        >
+                            {projects.map((each) => (
+                                <option key={each.slug} value={each.slug}>
+                                    {each.title} · {each.client}
+                                </option>
+                            ))}
+                        </Select>
+                    </div>
+                )}
+
                 <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-[320px_1fr_1fr]">
                     <CalendarCard
                         calendar={calendar}
@@ -397,7 +456,7 @@ function CalendarCard({
     );
 }
 
-function ProgressCard({ project }: { project: Props['project'] }) {
+function ProgressCard({ project }: { project: DashboardProject | null }) {
     const progress = project?.progress ?? null;
     const circumference = 2 * Math.PI * 58;
 
@@ -587,7 +646,7 @@ function ProgressCard({ project }: { project: Props['project'] }) {
     );
 }
 
-function TeamCard({ project }: { project: Props['project'] }) {
+function TeamCard({ project }: { project: DashboardProject | null }) {
     const currentTeam = useCurrentTeam();
 
     const team = project?.team ?? [];
@@ -669,7 +728,15 @@ function TeamCard({ project }: { project: Props['project'] }) {
                 }
             >
                 {project !== null ? (
-                    <Link href={projectManagement.url(currentTeam.slug)}>
+                    /* The selected project's own workspace, when it has a signed agreement. */
+                    <Link
+                        href={projectManagement.url(currentTeam.slug, {
+                            query:
+                                project.agreementId !== null
+                                    ? { agreement: project.agreementId }
+                                    : {},
+                        })}
+                    >
                         Open workspace
                     </Link>
                 ) : (

@@ -15,7 +15,7 @@ use App\Services\Matching\ScopeProfile;
 use App\Services\Matching\SkillInference;
 use App\Services\Recommendation\RecommendationService;
 use App\Services\Recommendation\ScoresFreeText;
-use App\Support\HiringRule;
+use App\Support\StudentTier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
@@ -190,14 +190,12 @@ class RecruitController extends Controller
      */
     protected function query(StudentFilters $filters, Team $client, bool $applySearch = true): Builder
     {
-        /* A new client sees only new students (HiringRule). */
-        return HiringRule::hireableBy(StudentProfile::query(), $client)
-            /*
-             * Nobody already on a build — their own or their team's. They
-             * cannot be taken on, so listing them is a dead end for the client
-             * (User::isLockedToProject). One subquery, never a check per row.
-             */
-            ->whereNotIn('student_profiles.user_id', User::query()->lockedToProject()->select('users.id'))
+        /*
+         * Every student, whatever either side has finished and however busy
+         * they are: a student at their tier's limit stays listed, and their
+         * card says so (toCard's capacity) rather than vanishing (StudentTier).
+         */
+        return StudentProfile::query()
             /*
              * The credential and the third-party check are both read by
              * User::isVerifiedStudent(), which the row draws a badge off —
@@ -460,6 +458,12 @@ class RecruitController extends Controller
             'insight' => $score['reason']['insight'] ?? null,
             'matchedSkills' => $score['reason']['matchedSkills'] ?? [],
             'missingSkills' => $score['reason']['missingSkills'] ?? [],
+            /*
+             * Tier and active-project slots. A student at their limit stays on
+             * the list; the card shows it so a client knows why an invitation
+             * cannot be accepted until a slot opens (StudentTier).
+             */
+            'capacity' => StudentTier::summary($profile->user),
         ];
     }
 

@@ -3,6 +3,7 @@
 namespace App\Actions\Teams;
 
 use App\Actions\Messaging\SeatTeammatesInProjectChat;
+use App\Enums\TeamRole;
 use App\Models\Conversation;
 use App\Models\Team;
 use App\Models\TeamInvitation;
@@ -46,9 +47,20 @@ class JoinTeam
         $joined = DB::transaction(function () use ($user, $invitation, $team): Team {
             $replaced = $this->replaceableTeams($user, $team);
 
+            /*
+             * A Member with the team role the invitation promised, if it is
+             * still free; one-per-role is enforced by the database too, so a
+             * role claimed in the meantime joins them unassigned instead.
+             */
             $team->memberships()->firstOrCreate(
                 ['user_id' => $user->id],
-                ['role' => $invitation->role],
+                [
+                    'role' => TeamRole::Member,
+                    'team_role' => $invitation->team_role !== null
+                        && ! $team->memberships()->where('team_role', $invitation->team_role)->exists()
+                        ? $invitation->team_role
+                        : null,
+                ],
             );
 
             $invitation->update(['accepted_at' => now()]);
@@ -69,10 +81,11 @@ class JoinTeam
          * chat with that client, after the commit so a messaging fault cannot
          * undo the join.
          */
-        $owner = $joined->owner();
-
-        if ($owner instanceof User) {
-            $this->seatTeammates->handle($owner);
+        foreach ($joined->members()->get() as $member) {
+            /* Every member holding a build, not only the Project Manager (transfers move the role). */
+            if ($member->isNot($user) && $member->holdsProjectInHand()) {
+                $this->seatTeammates->handle($member);
+            }
         }
 
         return $joined;

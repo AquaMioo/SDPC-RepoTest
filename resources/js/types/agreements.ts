@@ -195,6 +195,8 @@ export type AgreementListItem = {
     projectTitle: string;
     counterparty: string;
     totalAmount: number;
+    /** The newest Project Extension Addendum, when there is one. */
+    addendumId: number | null;
 };
 
 /** One Section II service on the addendum: an Objective and its Scope. */

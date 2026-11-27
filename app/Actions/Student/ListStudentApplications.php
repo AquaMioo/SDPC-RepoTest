@@ -5,6 +5,7 @@ namespace App\Actions\Student;
 use App\Enums\ApplicationStatus;
 use App\Models\Application;
 use App\Models\User;
+use App\Support\StudentTier;
 
 /**
  * Every application a student has sent, newest first, shaped for the screen.
@@ -25,8 +26,8 @@ class ListStudentApplications
      */
     public function handle(User $student): array
     {
-        /* One project at a time: an invitation cannot be taken while one is in hand. */
-        $holdsProject = $student->isLockedToProject();
+        /* An invitation cannot be taken while every slot the tier allows is in use (StudentTier). */
+        $holdsProject = StudentTier::isAtCapacity($student);
 
         return Application::query()
             ->where('user_id', $student->id)

@@ -80,9 +80,17 @@ return [
     | The template prints IX's "Revisions and Modifications" paragraph twice,
     | word for word; the copy is kept once here.
     |
+    | `revision` is the wording new agreements are written in, stored on each
+    | one as agreements.moa_revision. A numbered item marked 'since' => N is
+    | left out of agreements written in an earlier revision, so a signed copy
+    | keeps the words it was signed against. Revision 2 (2026-11-28) added the
+    | two Section IX terms on unresponsiveness and on changing CA1's Contract
+    | Administrator.
+    |
     */
 
     'sdpc_memorandum' => [
+        'revision' => 2,
         'title' => 'MEMORANDUM OF AGREEMENT (MOA)',
         'footer' => 'SDPC MOA',
 
@@ -211,6 +219,14 @@ return [
                         '**Revisions and Modifications:** Minor revisions necessary for project completion are acceptable. Major updates or additional features beyond the agreed scope will not be accepted unless accompanied by a separate written agreement and additional payment.',
                         '**Termination:** Either party may request the termination of this Agreement for a valid reason, subject to proper notification and approval. Work completed up to termination shall be compensated accordingly.',
                         '**Duration (if applicable):** This Agreement takes effect on the specified date and remains valid until the Student/Team has successfully passed Capstone 2, unless terminated earlier by mutual consent.',
+                        [
+                            'since' => 2,
+                            'text' => '**Termination Due to Unresponsiveness:** If CA2 (Client) fails to respond to project communications, milestone reviews, or scheduled meetings for fourteen (14) consecutive days, CA1 (Student Team) may issue a formal notice of inactivity through the SDPC platform. If CA2 fails to respond within five (5) days of said notice, this MOA shall be deemed terminated due to abandonment, releasing CA1 from further obligations under this agreement.',
+                        ],
+                        [
+                            'since' => 2,
+                            'text' => '**Change of Contract Administrator / Team Representative:** In the event that the designated Project Manager (Contract Administrator) of CA1 becomes inactive, withdraws from the academic course, or is unable to fulfill their duties, the remaining verified members of CA1 may nominate a replacement Project Manager from among themselves. Such transfer of authority shall take effect upon written digital confirmation by CA2 (Client), without invalidating the existing obligations and deliverables set forth in this MOA.',
+                        ],
                     ]],
                 ],
                 'addition' => ['placeholder' => 'Describe the terms and conditions under which this agreement may be modified or terminated by the parties.', 'as' => 'numbered'],

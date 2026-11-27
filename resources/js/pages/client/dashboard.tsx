@@ -1,5 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { PlusIcon } from '@phosphor-icons/react';
+import { useState } from 'react';
 
 import {
     AnnouncementsPanel,
@@ -14,6 +15,7 @@ import type {
     TeamMemberCard,
 } from '@/components/client/overview-panels';
 import PendingInvitationsModal from '@/components/pending-invitations-modal';
+import { Select } from '@/components/sdpc/input';
 import { UpcomingMeetingsPanel } from '@/components/sdpc/upcoming-meetings';
 import type { UpcomingMeeting } from '@/components/sdpc/upcoming-meetings';
 import { Button } from '@/components/ui/button';
@@ -27,10 +29,9 @@ type Props = {
     userName: string;
     pendingInvitations?: DashboardInvitation[];
     canPostProject: boolean;
-    /** The unfinished posting holding the team's one slot, if any. */
-    postingSlot?: { title: string; statusLabel: string; url: string } | null;
     announcement: Announcement | null;
-    currentProject?: CurrentProject | null;
+    /** Every project the business is running; deferred, so undefined until it arrives. */
+    currentProjects?: CurrentProject[];
     projectTeam?: TeamMemberCard[];
     calendarEvents?: CalendarEvent[];
     /** Meetings booked in this business's threads, soonest first. */
@@ -49,9 +50,8 @@ export default function ClientDashboard({
     userName,
     pendingInvitations = [],
     canPostProject,
-    postingSlot = null,
     announcement,
-    currentProject,
+    currentProjects,
     projectTeam,
     calendarEvents,
     upcomingMeetings = [],
@@ -59,6 +59,20 @@ export default function ClientDashboard({
     const team = useCurrentTeam();
     const [showInvitations, setShowInvitations] =
         usePendingInvitations(pendingInvitations);
+
+    /*
+     * A business can run several projects at once: the switcher picks which
+     * one the progress and team panels show (the newest by default).
+     */
+    const [selectedId, setSelectedId] = useState<number | null>(null);
+    const currentProject =
+        currentProjects === undefined
+            ? undefined
+            : (currentProjects.find(
+                  (project) => project.agreementId === selectedId,
+              ) ??
+              currentProjects[0] ??
+              null);
 
     // Both the progress panel and the team panel open the build on Project
     // Management, and neither has anywhere to go before one exists.
@@ -85,13 +99,8 @@ export default function ClientDashboard({
                             Here's what's happening with your projects today.
                         </div>
                     </div>
-                    {/*
-                     * Never just gone (owner, 2026-10-18): while the team's one
-                     * posting slot is taken it stays, disabled, and names the
-                     * posting holding it, so a client back from a finished
-                     * collaboration can see why and where to look.
-                     */}
-                    {canPostProject ? (
+                    {/* Clients post as many projects as they need. */}
+                    {canPostProject && (
                         <Button
                             asChild
                             variant="outline"
@@ -102,30 +111,6 @@ export default function ClientDashboard({
                                 Post a Job
                             </Link>
                         </Button>
-                    ) : (
-                        postingSlot && (
-                            <div className="flex flex-col items-end gap-1 text-right">
-                                <Button
-                                    variant="outline"
-                                    disabled
-                                    data-test="post-a-job-disabled"
-                                    data-tour="post-a-job"
-                                >
-                                    <PlusIcon />
-                                    Post a Job
-                                </Button>
-                                <span className="max-w-[320px] text-[11.5px] text-muted-foreground">
-                                    One posting at a time:{' '}
-                                    <Link
-                                        href={postingSlot.url}
-                                        data-inline-link=""
-                                    >
-                                        {postingSlot.title}
-                                    </Link>{' '}
-                                    is {postingSlot.statusLabel.toLowerCase()}.
-                                </span>
-                            </div>
-                        )
                     )}
                 </div>
 
@@ -136,6 +121,33 @@ export default function ClientDashboard({
                  * is how the student dashboard has always drawn this row
                  * (QA 2026-09-20).
                  */}
+                {currentProjects !== undefined &&
+                    currentProjects.length > 1 && (
+                        <div className="mb-3 flex flex-wrap items-center gap-2.5">
+                            <span className="text-[12.5px] text-muted-foreground">
+                                Showing
+                            </span>
+                            <Select
+                                aria-label="Choose a project"
+                                value={currentProject?.agreementId ?? ''}
+                                onChange={(event) =>
+                                    setSelectedId(Number(event.target.value))
+                                }
+                                style={{ width: 'auto', maxWidth: '100%' }}
+                                data-test="dashboard-project-switcher"
+                            >
+                                {currentProjects.map((project) => (
+                                    <option
+                                        key={project.agreementId}
+                                        value={project.agreementId}
+                                    >
+                                        {project.title} · {project.reference}
+                                    </option>
+                                ))}
+                            </Select>
+                        </div>
+                    )}
+
                 <div className="grid gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.2fr)_minmax(0,0.95fr)]">
                     <CalendarPanel
                         events={calendarEvents}
@@ -146,7 +158,15 @@ export default function ClientDashboard({
                         href={projectHref}
                     />
                     <ProjectTeamPanel
-                        members={projectTeam}
+                        members={
+                            projectTeam === undefined || !currentProject
+                                ? projectTeam
+                                : projectTeam.filter((member) =>
+                                      member.projects.includes(
+                                          currentProject.slug,
+                                      ),
+                                  )
+                        }
                         workspaceHref={projectHref}
                     />
                 </div>

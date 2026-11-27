@@ -190,7 +190,10 @@ class PresentAgreement
         $requirements = $agreement->requirements
             ->groupBy(fn (AgreementRequirement $requirement): string => $requirement->section->value);
 
-        $sections = array_map(function (array $section) use ($agreement, $viewer, $fill, $requirements): array {
+        /* A term added in a later revision stays out of an agreement written in an earlier one. */
+        $isInWording = fn (string|array $item): bool => is_string($item) || (int) ($item['since'] ?? 1) <= ($agreement->moa_revision ?? 1);
+
+        $sections = array_map(function (array $section) use ($agreement, $viewer, $fill, $requirements, $isInWording): array {
             $key = $section['section'] ?? null;
 
             $entries = $key === null ? [] : ($requirements[$key] ?? collect())
@@ -210,7 +213,7 @@ class PresentAgreement
                     default => ['type' => 'numbered', 'items' => array_values(array_map(fn (string|array $item): array => is_string($item)
                         ? ['text' => $fill($item), 'lettered' => []]
                         : ['text' => $fill((string) $item['text']), 'lettered' => array_values(array_map($fill, (array) ($item['lettered'] ?? [])))],
-                        (array) ($block['numbered'] ?? [])))],
+                        array_filter((array) ($block['numbered'] ?? []), $isInWording)))],
                 }, (array) $section['blocks'])),
                 'addition' => isset($section['addition']) ? [
                     'as' => (string) $section['addition']['as'],

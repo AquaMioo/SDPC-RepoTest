@@ -10,7 +10,14 @@ import { Panel, PanelKicker } from '@/components/sdpc/panel';
 import { Tag } from '@/components/sdpc/tag';
 import { useCurrentTeam } from '@/hooks/use-current-team';
 import { projectManagement } from '@/routes';
-import { show as agreementShow } from '@/routes/agreements';
+import {
+    contract as agreementContract,
+    show as agreementShow,
+} from '@/routes/agreements';
+import {
+    records as addendumRecords,
+    show as addendumShow,
+} from '@/routes/agreements/addenda';
 import { index as studentBoard } from '@/routes/student/board';
 import type { AgreementListItem } from '@/types/agreements';
 
@@ -183,6 +190,52 @@ export default function AgreementIndex({ agreements }: Props) {
                                         {agreement.counterparty} ·{' '}
                                         {agreement.reference} · v
                                         {agreement.version}
+                                    </div>
+                                    {/* Straight to each document of this contract. */}
+                                    <div
+                                        style={{
+                                            display: 'flex',
+                                            flexWrap: 'wrap',
+                                            gap: '4px 12px',
+                                            marginTop: 4,
+                                            fontSize: 11.5,
+                                        }}
+                                    >
+                                        <Link
+                                            href={agreementContract.url({
+                                                current_team: team.slug,
+                                                agreement: agreement.id,
+                                            })}
+                                            data-inline-link=""
+                                        >
+                                            Full MOA
+                                        </Link>
+                                        {agreement.addendumId !== null && (
+                                            <>
+                                                <Link
+                                                    href={addendumShow.url({
+                                                        current_team: team.slug,
+                                                        agreement: agreement.id,
+                                                        addendum:
+                                                            agreement.addendumId,
+                                                    })}
+                                                    data-inline-link=""
+                                                >
+                                                    Addendum
+                                                </Link>
+                                                <a
+                                                    href={addendumRecords.url({
+                                                        current_team: team.slug,
+                                                        agreement: agreement.id,
+                                                        addendum:
+                                                            agreement.addendumId,
+                                                    })}
+                                                    data-inline-link=""
+                                                >
+                                                    Transaction records
+                                                </a>
+                                            </>
+                                        )}
                                     </div>
                                 </div>
 

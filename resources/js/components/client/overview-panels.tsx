@@ -54,6 +54,8 @@ export type TeamMemberCard = {
     role: string;
     /** Here now, as opposed to merely on the team. */
     isOnline: boolean;
+    /** Slugs of the business's projects this person works on. */
+    projects: string[];
 };
 
 export type CalendarEvent = {
@@ -62,6 +64,8 @@ export type CalendarEvent = {
     date: string | null;
     label: string | null;
     projectSlug: string;
+    /** Which project it belongs to, for a business running several. */
+    projectTitle: string;
     isDone: boolean;
 };
 
@@ -235,6 +239,11 @@ export function CalendarPanel({
                             <div className="text-[13px]">{upcoming.title}</div>
                             <div className="text-[12px] text-muted-foreground">
                                 Due {upcoming.label}
+                                {new Set(
+                                    (events ?? []).map(
+                                        (event) => event.projectSlug,
+                                    ),
+                                ).size > 1 && ` · ${upcoming.projectTitle}`}
                             </div>
                             <Link
                                 href={`#milestone-${upcoming.id}`}

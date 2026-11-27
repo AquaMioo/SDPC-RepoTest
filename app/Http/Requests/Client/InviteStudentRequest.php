@@ -6,7 +6,7 @@ use App\Enums\TeamPermission;
 use App\Enums\UserRole;
 use App\Models\Project;
 use App\Models\User;
-use App\Support\HiringRule;
+use App\Support\StudentTier;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -51,11 +51,12 @@ class InviteStudentRequest extends FormRequest
     }
 
     /**
-     * Refuse a student who has already been taken on elsewhere.
+     * Refuse a student whose project slots are all taken.
      *
-     * A student works on one project at a time, so an invitation to somebody
-     * already taken on could never be accepted. Said now, to the business
-     * asking, rather than left open for them to wait on.
+     * A student works on as many projects as their tier allows (StudentTier),
+     * so an invitation to somebody at that limit could never be accepted.
+     * Said now, to the business asking, rather than left open for them to
+     * wait on. The student stays visible on Recruit with the same status.
      */
     public function withValidator(Validator $validator): void
     {
@@ -66,19 +67,11 @@ class InviteStudentRequest extends FormRequest
 
             $student = User::query()->find($this->integer('user_id'));
 
-            if ($student?->isLockedToProject()) {
+            if ($student !== null && StudentTier::isAtCapacity($student)) {
                 $validator->errors()->add(
                     'user_id',
-                    __(':name has already accepted an invitation from another client, so they cannot be invited right now. They become available again once that project is finished.', ['name' => $student->name]),
+                    StudentTier::refusal($student, toThemselves: false).' '.__('They can be invited once a slot opens.'),
                 );
-
-                return;
-            }
-
-            $project = $this->route('project');
-
-            if ($student !== null && $project instanceof Project && ! HiringRule::allows($student, $project->team)) {
-                $validator->errors()->add('user_id', HiringRule::refusal());
             }
         });
     }

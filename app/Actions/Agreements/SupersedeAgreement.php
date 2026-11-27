@@ -40,8 +40,9 @@ class SupersedeAgreement
                 /* Same document, next revision — the reference does not change. */
                 'reference' => $agreement->reference,
                 'version' => $agreement->version + 1,
-                /* Nobody has signed the new version, so it is the SDPC memorandum. */
+                /* Nobody has signed the new version, so it is the SDPC memorandum, current wording. */
                 'template' => AgreementTemplate::SdpcMemorandum,
+                'moa_revision' => config('agreements.sdpc_memorandum.revision'),
                 'status' => AgreementStatus::Draft,
                 'scope_summary' => $agreement->scope_summary,
                 'deliverables' => $agreement->deliverables,

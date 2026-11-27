@@ -12,7 +12,7 @@ use App\Models\Project;
 use App\Models\StudentPortfolioItem;
 use App\Models\Team;
 use App\Models\User;
-use App\Support\HiringRule;
+use App\Support\StudentTier;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -37,14 +37,8 @@ class StudentProfileController extends Controller
             ->with('project:id,slug,title')
             ->get();
 
-        /*
-         * A new client cannot see a student who has finished a project
-         * (HiringRule) — unless they are already connected through one of
-         * the team's postings.
-         */
-        $hireable = HiringRule::allows($user, $currentTeam);
-
-        abort_unless($hireable || $links->isNotEmpty(), 404);
+        /* Every client sees every student; tiers only cap a student's active projects. */
+        $capacity = StudentTier::summary($user);
 
         return Inertia::render('client/students/show', [
             'student' => [
@@ -120,13 +114,15 @@ class StudentProfileController extends Controller
                 ])
                 ->values(),
 
-            'canInvite' => $request->user()->isVerifiedForOperating() && $hireable,
+            'canInvite' => $request->user()->isVerifiedForOperating(),
 
             /*
-             * Already taken on by a client, so an invitation could not be
-             * accepted. The screen says so instead of offering the form.
+             * Every project slot the student's tier allows is taken, so an
+             * invitation could not be accepted yet. The screen says so, with
+             * the slot count, instead of offering the form (StudentTier).
              */
-            'isTaken' => $user->isLockedToProject(),
+            'isTaken' => $capacity['atCapacity'],
+            'capacity' => $capacity,
 
             'reportCategories' => IssueCategory::options(),
         ]);

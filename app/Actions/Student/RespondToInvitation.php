@@ -8,7 +8,7 @@ use App\Enums\ApplicationStatus;
 use App\Models\Application;
 use App\Models\Conversation;
 use App\Notifications\Client\InvitationAccepted;
-use App\Support\HiringRule;
+use App\Support\StudentTier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
@@ -19,7 +19,7 @@ use Illuminate\Validation\ValidationException;
  * A client inviting a student has already said yes, so the invitation is
  * answered by the student rather than by the business that sent it. Accepting
  * has to land in exactly the same place as a client accepting an application —
- * same status, same one-project cap, same drafted agreement — or an invited
+ * same status, same tier cap (StudentTier), same drafted agreement — or an invited
  * student would reach the contract stage by a different route with different
  * rules.
  */
@@ -39,24 +39,21 @@ class RespondToInvitation
      */
     public function accept(Application $application): Application
     {
-        /*
-         * The same cap RespondToApplication enforces, asked from the other
-         * side: a student already building something cannot take a second
-         * project on, however the offer reached them. See
-         * .ai/rules/actions-client.md.
-         */
-        if ($application->student->isLockedToProject()) {
-            throw ValidationException::withMessages([
-                'application' => "You are already working on a project, your own or your team's, and a student works on one project at a time, so this invitation cannot be accepted until the client completes it.",
-            ]);
-        }
-
-        /* A student who has finished a project only works with clients who have too. */
-        if (! HiringRule::allows($application->student, $application->project->team)) {
-            throw ValidationException::withMessages(['application' => HiringRule::refusal()]);
-        }
-
         return DB::transaction(function () use ($application): Application {
+            /*
+             * The same tier cap RespondToApplication enforces, asked from the
+             * other side and under the same lock: a student at their limit of
+             * active projects cannot take another on, however the offer
+             * reached them (StudentTier).
+             */
+            StudentTier::lockFor($application->student);
+
+            if (StudentTier::isAtCapacity($application->student)) {
+                throw ValidationException::withMessages([
+                    'application' => StudentTier::refusal($application->student),
+                ]);
+            }
+
             $application->update([
                 'status' => ApplicationStatus::Accepted,
                 /* The student decided it, so the student is the responder. */
@@ -90,8 +87,9 @@ class RespondToInvitation
             $this->seatTeammates->handle($application->student);
 
             /*
-             * One project at a time: every other invitation is closed now, and
-             * the businesses that sent them are told rather than left waiting.
+             * Once the student's slots are full, every other invitation is
+             * closed, and the businesses that sent them are told rather than
+             * left waiting.
              */
             $this->closeOtherInvitations->handle($application);
 

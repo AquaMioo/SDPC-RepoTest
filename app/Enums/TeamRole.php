@@ -3,27 +3,35 @@
 namespace App\Enums;
 
 /**
- * What someone does on a capstone team.
+ * What someone may do to a team (team_members.role): its permissions.
  *
- * The four job titles are what a team can hand out; Owner is held by whoever
- * created the team and is never assignable. Admin and Member predate the job
- * titles and are kept because rows carrying them still exist — dropping the
- * cases would break casting on every one of them — but they are no longer
- * offered anywhere, so the set drains as teams re-assign.
+ * Owner holds every permission and, on a student team, is always the Project
+ * Manager; everyone else is a Member. The job on the team lives apart, in
+ * team_members.team_role (StudentTeamRole), since 2026-11-28. The four old
+ * job-title cases and Admin are kept only so rows from before still cast —
+ * migration 2026_11_28_005709 moved the titles across — and nothing hands
+ * them out any more.
  */
 enum TeamRole: string
 {
     case Owner = 'owner';
 
+    /** @deprecated Job titles moved to StudentTeamRole (team_members.team_role). */
     case ProjectManager = 'project_manager';
+
+    /** @deprecated Job titles moved to StudentTeamRole (team_members.team_role). */
     case QualityAssurance = 'quality_assurance';
+
+    /** @deprecated Job titles moved to StudentTeamRole (team_members.team_role). */
     case SystemAnalyst = 'system_analyst';
+
+    /** @deprecated Job titles moved to StudentTeamRole (team_members.team_role). */
     case LeadProgrammer = 'lead_programmer';
 
     /** @deprecated Legacy value; kept so existing memberships still cast. */
     case Admin = 'admin';
 
-    /** @deprecated Legacy value; kept so existing memberships still cast. */
+    /** Everyone on a team who is not its owner. */
     case Member = 'member';
 
     /**
@@ -103,36 +111,5 @@ enum TeamRole: string
     public function isAtLeast(TeamRole $role): bool
     {
         return $this->level() >= $role->level();
-    }
-
-    /**
-     * The roles a team can hand out.
-     *
-     * Owner is excluded because it belongs to whoever created the team, and
-     * the two legacy values because nothing should be assigned them again.
-     *
-     * @return array<self>
-     */
-    public static function assignableCases(): array
-    {
-        return [
-            self::ProjectManager,
-            self::QualityAssurance,
-            self::SystemAnalyst,
-            self::LeadProgrammer,
-        ];
-    }
-
-    /**
-     * The assignable roles as option rows for a select.
-     *
-     * @return array<array{value: string, label: string}>
-     */
-    public static function assignable(): array
-    {
-        return collect(self::assignableCases())
-            ->map(fn (self $role) => ['value' => $role->value, 'label' => $role->label()])
-            ->values()
-            ->toArray();
     }
 }

@@ -10,6 +10,9 @@ use App\Models\Agreement;
 use App\Models\AnnouncementImage;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\StudentTier;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as SupportCollection;
 
 /**
  * Gathers everything the student dashboard shows.
@@ -30,37 +33,38 @@ class BuildStudentDashboard
     public function handle(User $student): array
     {
         /*
-         * A teammate works on their team leader's build, so their dashboard is
-         * that build: the leader holds the accepted application and signed
-         * the agreement. See User::projectHolder().
+         * Every project the student is on: their own, and their team's — a
+         * teammate works on the builds a teammate holds. A Tier II student can
+         * be on up to three at once (StudentTier), so this is a list and the
+         * panels switch between them.
          */
-        $holder = $student->projectHolder() ?? $student;
-
-        $project = $this->activeProject($holder);
-        $agreement = $this->activeAgreement($holder, $project);
+        $projects = $this->activeProjects($student);
+        $agreements = $projects->mapWithKeys(fn (Project $project): array => [
+            $project->id => $this->activeAgreement($project),
+        ]);
 
         return [
-            'project' => $this->project($project, $agreement),
-            'calendar' => ['marks' => $this->milestoneMarks($agreement)],
+            'projects' => $projects
+                ->map(fn (Project $project): array => $this->project($project, $agreements[$project->id]))
+                ->values()
+                ->all(),
+            'calendar' => ['marks' => $this->milestoneMarks($agreements->filter(), labelProjects: $projects->count() > 1)],
+            /* Tier I or II and the active-project slots in use. */
+            'tier' => StudentTier::summary($student),
             'announcement' => $this->announcement(),
         ];
     }
 
     /**
-     * Get the agreement governing the student's current build.
+     * Get the agreement governing one build.
      *
      * Only an active one counts. A draft is a proposal, and reporting progress
      * against terms nobody has signed would put a number on work that has not
      * been agreed to yet.
      */
-    protected function activeAgreement(User $student, ?Project $project): ?Agreement
+    protected function activeAgreement(Project $project): ?Agreement
     {
-        if ($project === null) {
-            return null;
-        }
-
         return Agreement::query()
-            ->where('student_id', $student->id)
             ->where('project_id', $project->id)
             ->active()
             ->with('milestones.tasks.pendingDeadlineRequest')
@@ -69,21 +73,24 @@ class BuildStudentDashboard
     }
 
     /**
-     * Get the project the student is currently building.
+     * Get the projects the student and their team are building, newest first.
      *
-     * Accepted applications are the membership record, so "my project" is the
-     * most recently published one the student was accepted onto.
+     * Accepted applications are the membership record: a project is the
+     * student's when they, or anybody on their team, were accepted onto it.
+     *
+     * @return Collection<int, Project>
      */
-    protected function activeProject(User $student): ?Project
+    protected function activeProjects(User $student): Collection
     {
         return Project::query()
             ->whereHas('applications', fn ($query) => $query
-                ->where('user_id', $student->id)
+                ->whereIn('user_id', StudentTier::teamSide($student))
                 ->where('status', ApplicationStatus::Accepted))
             ->whereIn('status', ProjectStatus::active())
             ->with(['team.clientProfile', 'members.studentProfile'])
             ->latest('published_at')
-            ->first();
+            ->latest('id')
+            ->get();
     }
 
     /**
@@ -91,12 +98,8 @@ class BuildStudentDashboard
      *
      * @return array<string, mixed>|null
      */
-    protected function project(?Project $project, ?Agreement $agreement): ?array
+    protected function project(Project $project, ?Agreement $agreement): array
     {
-        if ($project === null) {
-            return null;
-        }
-
         /*
          * The same Granular Task Completion figures Project Management and the
          * client dashboard draw: tasks the client verified over every task.
@@ -139,7 +142,7 @@ class BuildStudentDashboard
                     ...$member->teammates()->map(fn (User $teammate): array => [
                         'name' => $teammate->name,
                         'role' => $teammate->studentProfile?->headline
-                            ?? $teammate->getRelation('pivot')->role->label(),
+                            ?? $teammate->getRelation('pivot')->jobTitle(),
                         'isAvailable' => (bool) ($teammate->studentProfile?->is_available ?? false),
                     ])->all(),
                 ])
@@ -162,43 +165,54 @@ class BuildStudentDashboard
      * A milestone that starts and ends on the same day is one mark, not two —
      * the calendar has one cell to say it with.
      *
+     * Across every active project, and labelled with the project's title when
+     * there is more than one, so a Tier II student can tell whose date it is.
+     *
+     * @param  SupportCollection<int, Agreement>  $agreements
      * @return array<string, string>
      */
-    protected function milestoneMarks(?Agreement $agreement): array
+    protected function milestoneMarks(SupportCollection $agreements, bool $labelProjects = false): array
     {
-        if ($agreement === null) {
-            return [];
-        }
-
         $marks = [];
 
-        /* The working schedule: planned dates where the student moved a phase, agreed ones otherwise. */
-        foreach ($agreement->milestones as $milestone) {
-            if ($milestone->scheduledStartsOn() !== null) {
-                $marks[$milestone->scheduledStartsOn()->toDateString()] = $milestone->title.' starts';
-            }
+        foreach ($agreements as $agreement) {
+            $prefix = $labelProjects ? $agreement->project->title.': ' : '';
 
-            if ($milestone->scheduledEndsOn() !== null) {
-                $date = $milestone->scheduledEndsOn()->toDateString();
+            /* The working schedule: planned dates where the student moved a phase, agreed ones otherwise. */
+            foreach ($agreement->milestones as $milestone) {
+                $starts = $milestone->scheduledStartsOn()?->toDateString();
+                $ends = $milestone->scheduledEndsOn()?->toDateString();
 
-                $marks[$date] = isset($marks[$date])
-                    ? $milestone->title
-                    : $milestone->title.' due';
-            }
-        }
+                /* A milestone that starts and ends on the same day is one mark, not two. */
+                if ($starts !== null && $starts === $ends) {
+                    $this->addMark($marks, $starts, $prefix.$milestone->title);
 
-        /*
-         * Task deadlines, and any date the team is asking to move one to — the
-         * same dates Project Management draws, so an approval shows here too.
-         */
-        foreach ($agreement->milestones as $milestone) {
-            foreach ($milestone->tasks as $task) {
-                if ($task->due_on !== null && $task->status !== TaskStatus::Verified) {
-                    $this->addMark($marks, $task->due_on->toDateString(), $task->title.' due');
+                    continue;
                 }
 
-                if ($task->pendingDeadlineRequest !== null) {
-                    $this->addMark($marks, $task->pendingDeadlineRequest->proposed_on->toDateString(), $task->title.' (new date asked for)');
+                if ($starts !== null) {
+                    $this->addMark($marks, $starts, $prefix.$milestone->title.' starts');
+                }
+
+                if ($ends !== null) {
+                    $this->addMark($marks, $ends, $prefix.$milestone->title.' due');
+                }
+            }
+
+            /*
+             * Task deadlines, and any date the team is asking to move one to —
+             * the same dates Project Management draws, so an approval shows
+             * here too.
+             */
+            foreach ($agreement->milestones as $milestone) {
+                foreach ($milestone->tasks as $task) {
+                    if ($task->due_on !== null && $task->status !== TaskStatus::Verified) {
+                        $this->addMark($marks, $task->due_on->toDateString(), $prefix.$task->title.' due');
+                    }
+
+                    if ($task->pendingDeadlineRequest !== null) {
+                        $this->addMark($marks, $task->pendingDeadlineRequest->proposed_on->toDateString(), $prefix.$task->title.' (new date asked for)');
+                    }
                 }
             }
         }

@@ -2,26 +2,21 @@
 
 namespace App\Rules;
 
-use App\Enums\TeamRole;
+use App\Enums\StudentTeamRole;
 use App\Models\Team;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Translation\PotentiallyTranslatedString;
 
 /**
- * One person per job title: a team has a single Project Manager, a single
- * Quality Assurance, and so on.
+ * A team role nobody on the team holds or has been promised yet.
  *
- * Both doors are guarded, because both hand a role out: inviting somebody with
- * a role, and changing the role a member already holds. Invitations that are
- * still waiting count as taken — the seat is promised and its role with it —
- * which is why this reads Team::takenRoles() rather than the members alone.
+ * Each of the four roles (StudentTeamRole) has one holder per team, which the
+ * unique index on team_members also enforces. Invitations still pending count
+ * as holders (Team::takenRoles), because the seat they promise carries its role.
  */
 class UnclaimedTeamRole implements ValidationRule
 {
-    /**
-     * @param  int|null  $exceptUserId  The member being re-assigned, whose own role is not a clash.
-     */
     public function __construct(
         protected Team $team,
         protected ?int $exceptUserId = null,
@@ -34,9 +29,9 @@ class UnclaimedTeamRole implements ValidationRule
      */
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        $role = TeamRole::tryFrom((string) $value);
+        $role = StudentTeamRole::tryFrom((string) $value);
 
-        if ($role === null || ! in_array($role, TeamRole::assignableCases(), true)) {
+        if ($role === null) {
             return;
         }
 

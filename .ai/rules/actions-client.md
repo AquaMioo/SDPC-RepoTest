@@ -6,16 +6,14 @@ paths:
 
 # Actions Client
 
-## A student builds one project at a time — and so do their teammates
-User::isLockedToProject() is the predicate every gate asks (scopeLockedToProject is the same thing as a subquery, for lists). A student is locked when they hold a build themselves — User::holdsProjectInHand(): an Accepted application on a project whose status ProjectStatus::isUnfinished() — OR they are on a team whose owner holds one. It mirrors the client's one-posting cap in ProjectPolicy::create() and shares the same isUnfinished() definition, so CompleteProject releases everyone just by moving the project to Completed.
+## A student runs as many projects as their tier allows — and so do their teammates
+Since 2026-11-28 the cap is App\Support\StudentTier (Tier I: 1 active project, Tier II: 3), counted over the student AND their team (see .ai/rules/support.md). Three doors into work are guarded, each inside its transaction after StudentTier::lockFor so two acceptances cannot both see the last slot: ProjectBoardController::apply() (student applies), RespondToApplication::handle() (client accepts — the moment work starts, so it matters most) and RespondToInvitation::accept() (student accepts an invitation). InviteStudentRequest refuses inviting a student at capacity.
 
-Do not go back to holdsProjectInHand() at a gate: it only sees the signer, and a teammate could apply elsewhere mid-build. It stays for the narrower questions — "is this the signer?" (User::projectHolder) and Team::isBuilding(). The props are still named `holdsProjectInHand` (board, project detail) and `isTaken` (client's student profile) but are fed by isLockedToProject(). Recruit leaves locked students out entirely.
+User::isLockedToProject() now only means "tied to some build" (themselves or a teammate holds one): it keeps a team together (JoinTeam::refusal, TeamPolicy::leave via Team::isBuilding), not a capacity gate. holdsProjectInHand() stays for "is this the signer?" (User::projectHolder). The props are still named `holdsProjectInHand` (board, project detail) and `isTaken` (client's student profile) but are fed by StudentTier::isAtCapacity(). Recruit lists students at capacity too, with a `capacity` tag.
 
-Two doors into work, both guarded. ProjectBoardController::apply() blocks the student applying, and RespondToApplication::handle() blocks the client accepting — the second matters more, because acceptance is the moment work starts and a client could otherwise hire someone already busy. RespondToInvitation::accept() blocks the student accepting a second invitation.
+App\Actions\Student\CloseOtherInvitations closes (Withdrawn) the student's other open invitations only once they are AT capacity, emailing and bell-notifying each business that sent one (Client\InvitationClosed, deliberately not queued). Shortlisting a busy applicant is still allowed.
 
-Once a student is taken on by either route, App\Actions\Student\CloseOtherInvitations closes (Withdrawn) every other invitation still open for them, and emails plus bell-notifies each business that sent one (Client\InvitationClosed, which is deliberately not queued). Inviting a student who is already taken is refused in InviteStudentRequest, and the student profile screen says so (`isTaken`). Testers asked for this: an invited student can accept only one, and the other inviters must be told. Shortlisting a busy applicant is still allowed.
-
-Screens with an apply affordance receive that `holdsProjectInHand` prop so the form is hidden with a reason rather than failing on submit.
+Screens with an apply affordance receive the `holdsProjectInHand` prop and the `tier` summary so the form is hidden with a reason rather than failing on submit.
 
 ## Never reset a client's verification_status — nothing can grant it back
 A business is verified exactly once, in App\Actions\Fortify\CreateNewUser at registration. No admin screen, action or service can set VerificationStatus::Verified on a client profile afterwards — permit review was removed (see .ai/rules/admin.md).

@@ -60,7 +60,8 @@ class ProjectCompletionTest extends TestCase
         ['client' => $client, 'student' => $student, 'agreement' => $agreement] = $this->collaboration();
 
         $this->assertTrue($student->isLockedToProject());
-        $this->assertFalse(Gate::forUser($client)->allows('create', Project::class));
+        /* A client may post as many projects as it likes, building or not (2026-11-28). */
+        $this->assertTrue(Gate::forUser($client)->allows('create', Project::class));
 
         $this->actingAs($client)->post($this->completeUrl($client, $agreement), self::RATING);
 

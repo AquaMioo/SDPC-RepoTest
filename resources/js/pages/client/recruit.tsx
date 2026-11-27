@@ -381,6 +381,20 @@ function StudentRow({
                     </div>
 
                     {student.isDeactivated && <DeactivatedTag />}
+                    {/* Every student is listed; a full one says so here, so
+                        a client knows why an invitation cannot be accepted
+                        until a slot opens. */}
+                    <Tag
+                        variant={
+                            student.capacity.atCapacity ? 'outline' : 'neutral'
+                        }
+                        data-test="student-capacity"
+                        className="w-fit"
+                    >
+                        {student.capacity.atCapacity
+                            ? `Full · ${student.capacity.active}/${student.capacity.max} active · ${student.capacity.label}`
+                            : `${student.capacity.label} · ${student.capacity.active}/${student.capacity.max} active`}
+                    </Tag>
                     <RatingLine
                         rating={student.rating}
                         count={student.ratingCount}

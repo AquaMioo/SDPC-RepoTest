@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Concerns\GeneratesUniqueTeamSlugs;
+use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
 use Database\Factories\TeamFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -108,55 +109,58 @@ class Team extends Model
     }
 
     /**
-     * The job titles this team has already handed out.
+     * The team roles this team has already handed out.
      *
-     * A team holds one of each: one Project Manager, one Quality Assurance,
-     * one System Analyst, one Lead Programmer. Invitations still waiting for
-     * an answer count as taken, because the seat is promised and carries its
-     * role with it — otherwise two people could be invited as the same thing
-     * and whoever accepted second would land on a duplicate.
-     *
-     * Owner and the two legacy values are not job titles, so they never
-     * appear here. Teams that already carry a duplicate from before this rule
-     * are left alone; this only stops new ones.
+     * A student team holds one of each (StudentTeamRole): one Project
+     * Manager, one Programmer, one System Analyst, one Quality Assurance
+     * Specialist — enforced by a unique index on team_members too.
+     * Invitations still waiting for an answer count as taken, because the
+     * seat is promised and carries its role with it — otherwise two people
+     * could be invited as the same thing and whoever accepted second would
+     * land on a duplicate.
      *
      * @param  int|null  $exceptUserId  Leave this member's own role out, so re-picking it is not a clash.
      * @return list<string>
      */
     public function takenRoles(?int $exceptUserId = null): array
     {
-        $assignable = array_map(fn (TeamRole $role): string => $role->value, TeamRole::assignableCases());
-
         $held = $this->memberships()
+            ->whereNotNull('team_role')
             ->when($exceptUserId !== null, fn ($query) => $query->where('user_id', '!=', $exceptUserId))
-            ->pluck('role')
-            ->map(fn (TeamRole|string $role): string => $role instanceof TeamRole ? $role->value : $role);
+            ->pluck('team_role');
 
         $promised = $this->invitations()
             ->whereNull('accepted_at')
+            ->whereNotNull('team_role')
             ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>=', now()))
-            ->pluck('role')
-            ->map(fn (TeamRole|string $role): string => $role instanceof TeamRole ? $role->value : $role);
+            ->pluck('team_role');
 
         return $held->merge($promised)
+            ->map(fn (StudentTeamRole|string $role): string => $role instanceof StudentTeamRole ? $role->value : $role)
             ->unique()
-            ->filter(fn (string $role): bool => in_array($role, $assignable, true))
             ->values()
             ->all();
     }
 
     /**
+     * The member holding the Project Manager role, if any.
+     */
+    public function projectManager(): ?User
+    {
+        return $this->members()->wherePivot('team_role', StudentTeamRole::ProjectManager->value)->first();
+    }
+
+    /**
      * Determine if the team is working on a client's build.
      *
-     * A student team works on its leader's project: the leader holds the
-     * accepted application and signed the agreement, and everyone on the team
-     * is tied to that build until the client completes it.
+     * A student team works on the projects its members were accepted onto
+     * (usually by the Project Manager, who signs), and everyone on the team
+     * is tied to them until the client completes them. Any member counts, so
+     * handing the Project Manager role on keeps the team together.
      */
     public function isBuilding(): bool
     {
-        $owner = $this->owner();
-
-        return $owner instanceof User && $owner->holdsProjectInHand();
+        return $this->members()->get()->contains(fn (User $member): bool => $member->holdsProjectInHand());
     }
 
     /**
@@ -168,7 +172,7 @@ class Team extends Model
     {
         return $this->belongsToMany(User::class, 'team_members', 'team_id', 'user_id')
             ->using(Membership::class)
-            ->withPivot(['role'])
+            ->withPivot(['role', 'team_role'])
             ->withTimestamps();
     }
 

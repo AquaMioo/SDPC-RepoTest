@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Teams;
 
+use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
 use App\Models\Team;
 use App\Models\TeamInvitation;
@@ -29,15 +30,17 @@ class TeamInvitationTest extends TestCase
             ->actingAs($owner)
             ->post(route('teams.invitations.store', $team), [
                 'email' => 'invited@example.com',
-                'role' => TeamRole::LeadProgrammer->value,
+                'role' => StudentTeamRole::Programmer->value,
             ]);
 
         $response->assertRedirect(route('teams.edit', $team));
 
+        /* A Member promised the role the Project Manager picked. */
         $this->assertDatabaseHas('team_invitations', [
             'team_id' => $team->id,
             'email' => 'invited@example.com',
-            'role' => TeamRole::LeadProgrammer->value,
+            'role' => TeamRole::Member->value,
+            'team_role' => StudentTeamRole::Programmer->value,
         ]);
     }
 
@@ -54,7 +57,7 @@ class TeamInvitationTest extends TestCase
         $this->actingAs($owner)
             ->post(route('teams.invitations.store', $team), [
                 'email' => $invited->email,
-                'role' => TeamRole::LeadProgrammer->value,
+                'role' => StudentTeamRole::Programmer->value,
             ]);
 
         Notification::assertSentTo(
@@ -83,7 +86,7 @@ class TeamInvitationTest extends TestCase
         $this->actingAs($owner)
             ->post(route('teams.invitations.store', $team), [
                 'email' => 'nobody@example.com',
-                'role' => TeamRole::LeadProgrammer->value,
+                'role' => StudentTeamRole::Programmer->value,
             ])
             ->assertSessionHasErrors('email');
 
@@ -105,7 +108,7 @@ class TeamInvitationTest extends TestCase
         $this->actingAs($owner)
             ->post(route('teams.invitations.store', $team), [
                 'email' => $client->email,
-                'role' => TeamRole::LeadProgrammer->value,
+                'role' => StudentTeamRole::Programmer->value,
             ])
             ->assertSessionHasErrors('email');
 
@@ -167,7 +170,7 @@ class TeamInvitationTest extends TestCase
             ->actingAs($admin)
             ->post(route('teams.invitations.store', $team), [
                 'email' => 'invited@example.com',
-                'role' => TeamRole::LeadProgrammer->value,
+                'role' => StudentTeamRole::Programmer->value,
             ]);
 
         $response->assertRedirect(route('teams.edit', $team));
@@ -188,7 +191,7 @@ class TeamInvitationTest extends TestCase
             ->actingAs($owner)
             ->post(route('teams.invitations.store', $team), [
                 'email' => 'member@example.com',
-                'role' => TeamRole::LeadProgrammer->value,
+                'role' => StudentTeamRole::Programmer->value,
             ]);
 
         $response->assertSessionHasErrors('email');
@@ -213,7 +216,7 @@ class TeamInvitationTest extends TestCase
             ->actingAs($owner)
             ->post(route('teams.invitations.store', $team), [
                 'email' => 'invited@example.com',
-                'role' => TeamRole::LeadProgrammer->value,
+                'role' => StudentTeamRole::Programmer->value,
             ]);
 
         $response->assertSessionHasErrors('email');
@@ -233,49 +236,46 @@ class TeamInvitationTest extends TestCase
             ->actingAs($member)
             ->post(route('teams.invitations.store', $team), [
                 'email' => 'invited@example.com',
-                'role' => TeamRole::LeadProgrammer->value,
+                'role' => StudentTeamRole::Programmer->value,
             ]);
 
         $response->assertForbidden();
     }
 
     /**
-     * The four job titles are the whole of what a team can hand out.
+     * A student team has four roles, one holder each; the Project Manager
+     * hands out the other three.
      */
-    public function test_only_the_four_job_titles_are_offered_as_roles()
+    public function test_only_the_four_student_team_roles_exist_and_three_are_handed_out()
     {
         $this->assertSame(
-            [
-                'project_manager',
-                'quality_assurance',
-                'system_analyst',
-                'lead_programmer',
-            ],
-            array_column(TeamRole::assignable(), 'value'),
+            ['project_manager', 'programmer', 'system_analyst', 'quality_assurance_specialist'],
+            array_column(StudentTeamRole::options(), 'value'),
         );
 
         $this->assertSame(
-            [
-                'Project Manager',
-                'Quality Assurance',
-                'System Analyst',
-                'Lead Programmer',
-            ],
-            array_column(TeamRole::assignable(), 'label'),
+            ['Project Manager', 'Programmer', 'System Analyst', 'Quality Assurance Specialist'],
+            array_column(StudentTeamRole::options(), 'label'),
+        );
+
+        $this->assertSame(
+            [StudentTeamRole::Programmer, StudentTeamRole::SystemAnalyst, StudentTeamRole::QualityAssuranceSpecialist],
+            StudentTeamRole::assignableCases(),
         );
     }
 
     /**
-     * Owner is held by whoever made the team, and the two legacy values are on
-     * their way out; none of the three may be invited into.
+     * Owner is held by whoever made the team, Project Manager moves only by
+     * transfer, and the permission values and old job titles are not team
+     * roles; none of them may be invited into.
      */
-    public function test_owner_and_the_legacy_roles_cannot_be_invited_into()
+    public function test_owner_the_project_manager_and_the_legacy_roles_cannot_be_invited_into()
     {
         $owner = User::factory()->student()->create();
         $team = Team::factory()->create();
         $team->members()->attach($owner, ['role' => TeamRole::Owner->value]);
 
-        foreach ([TeamRole::Owner, TeamRole::Admin, TeamRole::Member] as $rejected) {
+        foreach ([TeamRole::Owner, TeamRole::Admin, TeamRole::Member, TeamRole::ProjectManager, TeamRole::LeadProgrammer, TeamRole::QualityAssurance] as $rejected) {
             $this
                 ->actingAs($owner)
                 ->post(route('teams.invitations.store', $team), [

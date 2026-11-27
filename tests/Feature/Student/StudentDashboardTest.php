@@ -56,7 +56,7 @@ class StudentDashboardTest extends TestCase
         $this->actingAs($student)
             ->get(route('dashboard', ['current_team' => $student->currentTeam]))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('project', null)
+                ->where('projects', [])
                 ->where('announcement', null)
                 ->where('calendar.marks', []));
     }
@@ -71,7 +71,7 @@ class StudentDashboardTest extends TestCase
         $this->actingAs($student)
             ->get(route('dashboard', ['current_team' => $student->currentTeam]))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('project.title', 'Parrot Inventory System'));
+                ->where('projects.0.title', 'Parrot Inventory System'));
     }
 
     public function test_an_application_still_pending_is_not_a_project_yet(): void
@@ -87,7 +87,7 @@ class StudentDashboardTest extends TestCase
 
         $this->actingAs($student)
             ->get(route('dashboard', ['current_team' => $student->currentTeam]))
-            ->assertInertia(fn (AssertableInertia $page) => $page->where('project', null));
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('projects', []));
     }
 
     public function test_progress_counts_the_tasks_the_client_verified(): void
@@ -123,12 +123,12 @@ class StudentDashboardTest extends TestCase
         $this->actingAs($student)
             ->get(route('dashboard', ['current_team' => $student->currentTeam]))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('project.progress', 50)
-                ->where('project.verifiedCount', 1)
-                ->where('project.taskCount', 2)
-                ->where('project.phases.2.isTurnover', true)
-                ->where('project.dueDate', '22 May 2026')
-                ->where('project.statusLabel', 'In progress'));
+                ->where('projects.0.progress', 50)
+                ->where('projects.0.verifiedCount', 1)
+                ->where('projects.0.taskCount', 2)
+                ->where('projects.0.phases.2.isTurnover', true)
+                ->where('projects.0.dueDate', '22 May 2026')
+                ->where('projects.0.statusLabel', 'In progress'));
     }
 
     public function test_progress_is_a_dash_until_an_agreement_is_signed(): void
@@ -143,7 +143,7 @@ class StudentDashboardTest extends TestCase
         $this->actingAs($student)
             ->get(route('dashboard', ['current_team' => $student->currentTeam]))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('project.progress', null));
+                ->where('projects.0.progress', null));
     }
 
     public function test_the_calendar_marks_the_agreed_milestone_dates(): void
@@ -201,8 +201,8 @@ class StudentDashboardTest extends TestCase
         $this->actingAs($student)
             ->get(route('dashboard', ['current_team' => $student->currentTeam]))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->has('project.team', 2)
-                ->where('project.team.1.role', 'Backend · database'));
+                ->has('projects.0.team', 2)
+                ->where('projects.0.team.1.role', 'Backend · database'));
     }
 
     public function test_the_calendar_carries_milestones_from_other_months_for_paging(): void
@@ -276,7 +276,7 @@ class StudentDashboardTest extends TestCase
         // Delivered work belongs on a history screen, not on today's dashboard.
         $this->actingAs($student)
             ->get(route('dashboard', ['current_team' => $student->currentTeam]))
-            ->assertInertia(fn (AssertableInertia $page) => $page->where('project', null));
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('projects', []));
     }
 
     /**

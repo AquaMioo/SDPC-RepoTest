@@ -5,6 +5,7 @@ namespace Tests\Feature\Teams;
 use App\Actions\Notifications\PresentNotification;
 use App\Enums\AgreementStatus;
 use App\Enums\ApplicationStatus;
+use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
 use App\Models\Agreement;
 use App\Models\Application;
@@ -105,7 +106,7 @@ class InvitedTeammateAccessTest extends TestCase
     public function test_the_client_dashboard_shows_the_whole_team_on_the_build(): void
     {
         ['client' => $client, 'student' => $signer] = $this->collaboration();
-        $teammate = $this->teammateOf($signer, TeamRole::QualityAssurance);
+        $teammate = $this->teammateOf($signer, StudentTeamRole::QualityAssuranceSpecialist);
 
         $this->actingAs($client)
             ->get(route('client.dashboard', ['current_team' => $client->currentTeam]))
@@ -115,7 +116,7 @@ class InvitedTeammateAccessTest extends TestCase
                 $this->assertTrue($members->contains('name', $signer->name));
                 $this->assertTrue($members->contains(
                     fn (array $member): bool => $member['name'] === $teammate->name
-                        && $member['role'] === TeamRole::QualityAssurance->label(),
+                        && $member['role'] === StudentTeamRole::QualityAssuranceSpecialist->label(),
                 ));
             }));
     }
@@ -129,8 +130,9 @@ class InvitedTeammateAccessTest extends TestCase
             ->get(route('dashboard', ['current_team' => $teammate->currentTeam]))
             ->assertInertia(fn (Assert $page) => $page
                 ->component('student/dashboard')
-                ->where('project.team.0.name', $signer->name)
-                ->where('project.team.1.name', $teammate->name)
+                ->has('projects', 1)
+                ->where('projects.0.team.0.name', $signer->name)
+                ->where('projects.0.team.1.name', $teammate->name)
                 ->etc());
     }
 
@@ -233,12 +235,12 @@ class InvitedTeammateAccessTest extends TestCase
     /**
      * Seat a student on the leader's team.
      */
-    private function teammateOf(User $leader, TeamRole $role = TeamRole::LeadProgrammer): User
+    private function teammateOf(User $leader, StudentTeamRole $role = StudentTeamRole::Programmer): User
     {
         $teammate = User::factory()->student()->approved()->create();
         StudentProfile::factory()->for($teammate)->create();
 
-        $leader->currentTeam->members()->attach($teammate, ['role' => $role->value]);
+        $leader->currentTeam->members()->attach($teammate, ['role' => TeamRole::Member->value, 'team_role' => $role->value]);
         $teammate->switchTeam($leader->currentTeam);
 
         return $teammate->refresh();

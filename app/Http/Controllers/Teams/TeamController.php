@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Teams;
 use App\Actions\Teams\CollaboratingTeams;
 use App\Actions\Teams\CreateTeam;
 use App\Actions\Teams\GiveOwnTeam;
+use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Teams\DeleteTeamRequest;
@@ -146,7 +147,8 @@ class TeamController extends Controller
                 'slug' => $team->slug,
                 'isPersonal' => $team->is_personal,
             ],
-            'members' => $team->members()->get()->map(function (User $member) {
+            /* In the order they joined: the unique (team_id, team_role) index would otherwise sort them by role. */
+            'members' => $team->members()->orderBy('team_members.id')->get()->map(function (User $member) {
                 /** @var Membership $membership */
                 $membership = $member->getRelation('pivot');
 
@@ -163,6 +165,9 @@ class TeamController extends Controller
                     'avatarUrl' => $member->avatarUrl(),
                     'role' => $membership->role->value,
                     'role_label' => $membership->role->label(),
+                    /* The student team role: one of the four, or null while unassigned. */
+                    'teamRole' => $membership->team_role?->value,
+                    'teamRoleLabel' => $membership->jobTitle(),
                 ];
             }),
             'invitations' => $team->invitations()
@@ -171,18 +176,33 @@ class TeamController extends Controller
                 ->map(fn ($invitation) => [
                     'code' => $invitation->code,
                     'email' => $invitation->email,
-                    'role' => $invitation->role->value,
-                    'role_label' => $invitation->role->label(),
+                    'role' => $invitation->team_role?->value ?? $invitation->role->value,
+                    'role_label' => $invitation->team_role?->label() ?? __('Unassigned'),
                     'created_at' => $invitation->created_at->toISOString(),
                 ]),
             'permissions' => $user->toTeamPermissions($team),
-            'availableRoles' => TeamRole::assignable(),
             /*
-             * The job titles already spoken for, members and pending
-             * invitations together. Both pickers grey these out rather than
-             * offering a choice the server refuses (App\Rules\UnclaimedTeamRole).
+             * The roles the Project Manager hands out — Programmer, System
+             * Analyst, Quality Assurance Specialist. Project Manager itself
+             * moves only by transfer.
+             */
+            'availableRoles' => array_map(
+                fn (StudentTeamRole $role): array => ['value' => $role->value, 'label' => $role->label()],
+                StudentTeamRole::assignableCases(),
+            ),
+            /*
+             * The roles already spoken for, members and pending invitations
+             * together. Every picker greys these out rather than offering a
+             * choice the server refuses (App\Rules\UnclaimedTeamRole).
              */
             'takenRoles' => $team->takenRoles(),
+            /* Only the Project Manager assigns roles, transfers the role and batch-invites. */
+            'isProjectManager' => $team->memberships()
+                ->where('user_id', $user->id)
+                ->where('team_role', StudentTeamRole::ProjectManager->value)
+                ->exists(),
+            /* Rows the batch invite may show: three at most, never past the team's open seats. */
+            'batchInviteSlots' => min(3, $team->remainingSeats()),
         ]);
     }
 

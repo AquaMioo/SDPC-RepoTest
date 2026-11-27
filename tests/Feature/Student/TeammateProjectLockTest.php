@@ -83,21 +83,23 @@ class TeammateProjectLockTest extends TestCase
         $this->assertNotSame(ApplicationStatus::Accepted, $application->fresh()->status);
     }
 
-    public function test_recruit_leaves_out_everyone_on_a_build(): void
+    public function test_recruit_lists_everyone_on_a_build_marked_as_full(): void
     {
         [$leader, $teammate] = $this->teamOnABuild();
         $free = $this->student();
         $client = User::factory()->client()->verifiedBusiness()->create();
 
+        /* Clients see every student; a full one stays listed with its capacity (StudentTier). */
         $this->actingAs($client)
             ->get(route('recruit.index', ['current_team' => $client->currentTeam]))
             ->assertOk()
             ->assertInertia(fn (AssertableInertia $page) => $page->loadDeferredProps('ranking', function (AssertableInertia $reload) use ($leader, $teammate, $free) {
-                $ids = collect($reload->toArray()['props']['students']['data'])->pluck('id');
+                $cards = collect($reload->toArray()['props']['students']['data'])->keyBy('id');
 
-                $this->assertTrue($ids->contains($free->id));
-                $this->assertFalse($ids->contains($leader->id));
-                $this->assertFalse($ids->contains($teammate->id));
+                $this->assertFalse($cards[$free->id]['capacity']['atCapacity']);
+                $this->assertTrue($cards[$leader->id]['capacity']['atCapacity']);
+                $this->assertTrue($cards[$teammate->id]['capacity']['atCapacity']);
+                $this->assertSame(1, $cards[$teammate->id]['capacity']['active']);
             }));
     }
 
@@ -150,7 +152,7 @@ class TeammateProjectLockTest extends TestCase
         $this->actingAs($teammate)
             ->get(route('dashboard', ['current_team' => $teammate->currentTeam]))
             ->assertOk()
-            ->assertInertia(fn (AssertableInertia $page) => $page->where('project.title', $project->title));
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('projects.0.title', $project->title));
     }
 
     public function test_a_posting_leaves_the_board_once_a_student_is_accepted(): void

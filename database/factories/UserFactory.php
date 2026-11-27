@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
@@ -55,6 +56,8 @@ class UserFactory extends Factory
 
             $team->members()->attach($user, [
                 'role' => TeamRole::Owner->value,
+                /* As at sign up (CreateTeam): a student leads their own team as its Project Manager. */
+                'team_role' => $user->isStudent() ? StudentTeamRole::ProjectManager->value : null,
             ]);
 
             $user->switchTeam($team);

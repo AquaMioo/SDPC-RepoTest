@@ -15,20 +15,18 @@ use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
 /**
- * Who may be matched with whom, by experience (owner, 2026-10-09).
+ * Nobody is hidden from anybody by experience any more (2026-11-28).
  *
- * Client with a finished project: hires new and experienced students. New
- * client: new students only, and cannot even see the experienced ones.
- * Experienced student: applies only to clients with a finished project. New
- * student: applies anywhere. Every door is checked on the server.
+ * The old hiring rule paired experienced students only with experienced
+ * clients. It is gone: every client sees and invites every student, and every
+ * student sees and applies to every open posting. Tiers now live in the
+ * Student Module alone and cap a student's active projects (StudentTier).
  */
 class HiringRuleTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const REFUSAL = 'A student who has finished a project can only work with a client who has finished one too.';
-
-    public function test_a_new_client_sees_and_invites_only_new_students(): void
+    public function test_a_new_client_sees_and_invites_every_student(): void
     {
         $client = $this->client();
         $new = $this->student();
@@ -38,22 +36,21 @@ class HiringRuleTest extends TestCase
         $this->actingAs($client)
             ->get(route('recruit.index', ['current_team' => $client->currentTeam]))
             ->assertInertia(fn (AssertableInertia $page) => $page->loadDeferredProps('ranking', fn (AssertableInertia $reload) => $reload
-                ->has('students.data', 1)
-                ->where('students.data.0.id', $new->id)));
+                ->has('students.data', 2)));
 
         $this->actingAs($client)
             ->get(route('students.show', ['current_team' => $client->currentTeam, 'user' => $experienced]))
-            ->assertNotFound();
+            ->assertOk();
         $this->actingAs($client)
             ->get(route('students.show', ['current_team' => $client->currentTeam, 'user' => $new]))
             ->assertOk();
 
         $invite = route('projects.invitations.store', ['current_team' => $client->currentTeam, 'project' => $posting]);
 
-        $this->actingAs($client)->post($invite, ['user_id' => $experienced->id])->assertSessionHasErrors(['user_id' => self::REFUSAL]);
+        $this->actingAs($client)->post($invite, ['user_id' => $experienced->id])->assertSessionHasNoErrors();
         $this->actingAs($client)->post($invite, ['user_id' => $new->id])->assertSessionHasNoErrors();
 
-        $this->assertSame([$new->id], Application::query()->pluck('user_id')->all());
+        $this->assertSame(2, Application::query()->count());
     }
 
     public function test_a_client_with_a_finished_project_sees_and_invites_everyone(): void
@@ -76,7 +73,7 @@ class HiringRuleTest extends TestCase
         $this->assertSame(2, Application::query()->count());
     }
 
-    public function test_an_experienced_student_applies_only_to_clients_with_a_finished_project(): void
+    public function test_an_experienced_student_sees_and_applies_to_every_open_posting(): void
     {
         $student = $this->student(experienced: true);
         $newClientPosting = Project::factory()->create(['team_id' => $this->client()->current_team_id, 'status' => ProjectStatus::Open]);
@@ -85,20 +82,17 @@ class HiringRuleTest extends TestCase
         $this->actingAs($student)
             ->get(route('student.board.index', ['current_team' => $student->currentTeam]))
             ->assertInertia(fn (AssertableInertia $page) => $page->loadDeferredProps('ranking', fn (AssertableInertia $reload) => $reload
-                ->has('projects.data', 1)
-                ->where('projects.data.0.slug', $finishedClientPosting->slug)));
+                ->has('projects.data', 2)));
 
         $this->actingAs($student)
             ->get(route('student.board.show', ['current_team' => $student->currentTeam, 'project' => $newClientPosting]))
-            ->assertNotFound();
+            ->assertOk();
         $this->actingAs($student)
             ->post($this->applyUrl($student, $newClientPosting), $this->letter())
-            ->assertNotFound();
-        $this->actingAs($student)
-            ->post($this->applyUrl($student, $finishedClientPosting), $this->letter())
             ->assertSessionHasNoErrors();
 
-        $this->assertSame([$finishedClientPosting->id], Application::query()->pluck('project_id')->all());
+        $this->assertSame([$newClientPosting->id], Application::query()->pluck('project_id')->all());
+        $this->assertNotNull($finishedClientPosting);
     }
 
     public function test_a_new_student_applies_to_new_and_finished_clients(): void
@@ -108,18 +102,19 @@ class HiringRuleTest extends TestCase
         $finishedClientPosting = Project::factory()->create(['team_id' => $this->client(experienced: true)->current_team_id, 'status' => ProjectStatus::Open]);
 
         $this->actingAs($student)->post($this->applyUrl($student, $newClientPosting), $this->letter())->assertSessionHasNoErrors();
+
+        /* Tier I: one application can be in flight, but applying itself is never blocked until one is accepted. */
         $this->actingAs($student)->post($this->applyUrl($student, $finishedClientPosting), $this->letter())->assertSessionHasNoErrors();
 
         $this->assertSame(2, Application::query()->count());
     }
 
-    public function test_neither_side_can_accept_a_pairing_the_rule_forbids(): void
+    public function test_either_side_can_accept_a_pairing_the_old_rule_forbade(): void
     {
         $client = $this->client();
         $student = $this->student(experienced: true);
         $posting = Project::factory()->create(['team_id' => $client->current_team_id, 'status' => ProjectStatus::Open]);
 
-        /* Left over from before the student finished a project elsewhere. */
         $application = Application::factory()->create([
             'project_id' => $posting->id,
             'user_id' => $student->id,
@@ -129,20 +124,9 @@ class HiringRuleTest extends TestCase
 
         $this->actingAs($client)
             ->patch(route('applications.update', ['current_team' => $client->currentTeam, 'application' => $application]), ['status' => ApplicationStatus::Accepted->value])
-            ->assertSessionHasErrors(['status' => self::REFUSAL]);
+            ->assertSessionHasNoErrors();
 
-        $invitation = Application::factory()->create([
-            'project_id' => Project::factory()->create(['team_id' => $client->current_team_id, 'status' => ProjectStatus::Open])->id,
-            'user_id' => $student->id,
-            'status' => ApplicationStatus::Pending,
-            'source' => ApplicationSource::Invited,
-        ]);
-
-        $this->actingAs($student)
-            ->post(route('student.applications.accept', ['current_team' => $student->currentTeam, 'application' => $invitation]))
-            ->assertSessionHasErrors(['application' => self::REFUSAL]);
-
-        $this->assertSame(0, Application::query()->where('status', ApplicationStatus::Accepted)->count());
+        $this->assertSame(ApplicationStatus::Accepted, $application->fresh()->status);
     }
 
     /**

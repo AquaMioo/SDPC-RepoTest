@@ -40,7 +40,9 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Http/Responses/** | .ai/rules/responses.md |
 | routes/** | .ai/rules/routes-2.md |
 | resources/js/routes/** | .ai/rules/routes.md |
+| app/Rules/UniquePostingTitle.php | .ai/rules/rules.md |
 | app/Services/Matching/SkillInference.php | .ai/rules/services-matching.md |
 | app/Http/Controllers/Student/**, app/Http/Controllers/Student/StudentEducationController.php, app/Http/Controllers/Student/LinkedGoogleAccountController.php | .ai/rules/student.md |
+| app/Support/StudentTier.php | .ai/rules/support.md |
 | app/Actions/Teams/** | .ai/rules/teams.md |
 | app/Services/Verification/** | .ai/rules/verification.md |

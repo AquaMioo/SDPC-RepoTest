@@ -4,6 +4,7 @@ namespace Tests\Feature\Teams;
 
 use App\Actions\Teams\CreateTeam;
 use App\Enums\AgreementStatus;
+use App\Enums\StudentTeamRole;
 use App\Enums\TeamPermission;
 use App\Enums\TeamRole;
 use App\Enums\UserRole;
@@ -121,43 +122,67 @@ class TeamTest extends TestCase
     }
 
     /**
-     * Four people including the leader, so three invitations.
+     * Four people including the leader, so three invitations — one for each
+     * role the Project Manager hands out.
      */
     public function test_a_team_cannot_be_invited_past_its_seat_limit(): void
     {
         $leader = User::factory()->student()->create();
         $team = Team::factory()->create(['is_personal' => false]);
-        $team->members()->attach($leader, ['role' => TeamRole::Owner->value]);
+        $team->members()->attach($leader, ['role' => TeamRole::Owner->value, 'team_role' => StudentTeamRole::ProjectManager->value]);
         $leader->switchTeam($team);
 
         /* Real accounts and a role each: only students on the platform can be
-         * invited, and a team hands each job title out once. */
-        $roles = TeamRole::assignableCases();
-
-        foreach (range(1, Team::MAX_MEMBERS - 1) as $seat) {
+         * invited, and a team hands each role out once. */
+        foreach (StudentTeamRole::assignableCases() as $seat => $role) {
             $mate = User::factory()->student()->create(['email' => "mate{$seat}@example.com"]);
 
             $this->actingAs($leader)
                 ->post(route('teams.invitations.store', $team), [
                     'email' => $mate->email,
-                    'role' => $roles[$seat - 1]->value,
+                    'role' => $role->value,
                 ])
                 ->assertSessionHasNoErrors();
         }
 
-        /* The fourth invitation would seat a fifth person. */
+        /* A fourth invitation would seat a fifth person, and has no role left to promise. */
         User::factory()->student()->create(['email' => 'onetoomany@example.com']);
 
         $this->actingAs($leader)
             ->post(route('teams.invitations.store', $team), [
                 'email' => 'onetoomany@example.com',
-                'role' => $roles[Team::MAX_MEMBERS - 1]->value,
+                'role' => StudentTeamRole::Programmer->value,
             ])
-            ->assertSessionHasErrors('email');
+            ->assertSessionHasErrors('role');
 
         $this->assertDatabaseMissing('team_invitations', [
             'email' => 'onetoomany@example.com',
         ]);
+    }
+
+    /**
+     * A seat is a seat whether or not its holder has a role yet: a team of
+     * four refuses a fifth even while roles are free.
+     */
+    public function test_a_full_team_refuses_an_invitation_even_with_a_role_free(): void
+    {
+        $leader = User::factory()->student()->create();
+        $team = $leader->currentTeam;
+
+        foreach (range(1, Team::MAX_MEMBERS - 1) as $ignored) {
+            $team->members()->attach(User::factory()->student()->create(), ['role' => TeamRole::Member->value]);
+        }
+
+        $invitee = User::factory()->student()->create();
+
+        $this->actingAs($leader)
+            ->post(route('teams.invitations.store', $team), [
+                'email' => $invitee->email,
+                'role' => StudentTeamRole::Programmer->value,
+            ])
+            ->assertSessionHasErrors('email');
+
+        $this->assertDatabaseMissing('team_invitations', ['email' => $invitee->email]);
     }
 
     /**
@@ -178,7 +203,7 @@ class TeamTest extends TestCase
         $this->actingAs($leader)
             ->post(route('teams.invitations.store', $team), [
                 'email' => $invitee->email,
-                'role' => TeamRole::LeadProgrammer->value,
+                'role' => StudentTeamRole::Programmer->value,
             ])
             ->assertSessionHasNoErrors();
 
@@ -254,7 +279,7 @@ class TeamTest extends TestCase
             ->post(route('teams.invitations.store', $client->currentTeam), [
                 'email' => 'someone@example.com',
                 /* Assignable, so validation passes and the Gate is what refuses. */
-                'role' => TeamRole::LeadProgrammer->value,
+                'role' => StudentTeamRole::Programmer->value,
             ])
             ->assertForbidden();
     }

@@ -3,6 +3,8 @@
 namespace Tests\Feature\Auth;
 
 use App\Enums\OneTimePasswordPurpose;
+use App\Enums\StudentTeamRole;
+use App\Enums\TeamRole;
 use App\Enums\UserRole;
 use App\Enums\VerificationProvider;
 use App\Models\School;
@@ -137,6 +139,31 @@ class SchoolEmailCodeRegistrationTest extends TestCase
 
         // One code, for the address. The account itself asked for none.
         Notification::assertSentOnDemandTimes(EmailOneTimePassword::class, 1);
+    }
+
+    /**
+     * A student who signs up leads their own team as its Project Manager
+     * (StudentTeamRole), with the owner's permissions to go with it.
+     */
+    public function test_a_student_who_signs_up_is_the_project_manager_of_their_team(): void
+    {
+        $this->proveSchoolEmail('juan@sti.edu.ph');
+
+        $this->post(route('register.store'), [
+            'first_name' => 'Juan',
+            'last_name' => 'Dela Cruz',
+            'role' => UserRole::Student->value,
+            'password' => 'a-Strong-password-2026',
+            'password_confirmation' => 'a-Strong-password-2026',
+            'terms' => '1',
+        ])->assertRedirect();
+
+        $user = User::sole();
+        $membership = $user->currentTeam->memberships()->where('user_id', $user->id)->sole();
+
+        $this->assertSame(StudentTeamRole::ProjectManager, $membership->team_role);
+        $this->assertSame(TeamRole::Owner, $membership->role);
+        $this->assertTrue($user->is($user->currentTeam->projectManager()));
     }
 
     public function test_a_proved_school_email_can_only_become_a_student(): void

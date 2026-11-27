@@ -9,6 +9,8 @@ import InputError from '@/components/input-error';
 import InviteMemberModal from '@/components/invite-member-modal';
 import RemoveMemberModal from '@/components/remove-member-modal';
 import UserAvatar from '@/components/sdpc/user-avatar';
+import BatchInviteDialog from '@/components/teams/batch-invite-dialog';
+import TransferManagerDialog from '@/components/teams/transfer-manager-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -48,8 +50,12 @@ type Props = {
     invitations: TeamInvitation[];
     permissions: TeamPermissions;
     availableRoles: RoleOption[];
-    /** Job titles somebody already holds, or a pending invitation promises. */
+    /** Team roles somebody already holds, or a pending invitation promises. */
     takenRoles: string[];
+    /** Only the Project Manager assigns roles, transfers the role and batch-invites. */
+    isProjectManager: boolean;
+    /** Rows the batch invite may show: three at most, never past the open seats. */
+    batchInviteSlots: number;
     /** The Team page, drawn behind this floating window. */
     background: ComponentProps<typeof TeamsIndex>;
 };
@@ -61,9 +67,17 @@ export default function TeamEdit({
     permissions,
     availableRoles,
     takenRoles,
+    isProjectManager,
+    batchInviteSlots,
     background,
 }: Props) {
     const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
+    const [batchDialogOpen, setBatchDialogOpen] = useState(false);
+    const [transferDialogOpen, setTransferDialogOpen] = useState(false);
+    /* A student team has a Project Manager; a client's team never does. */
+    const isStudentTeam = members.some(
+        (member) => member.teamRole === 'project_manager',
+    );
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [removeMemberDialogOpen, setRemoveMemberDialogOpen] = useState(false);
     const [memberToRemove, setMemberToRemove] = useState<TeamMember | null>(
@@ -82,7 +96,7 @@ export default function TeamEdit({
         [permissions.canUpdateTeam, team.name],
     );
 
-    const updateMemberRole = (member: TeamMember, newRole: string) => {
+    const updateMemberRole = (member: TeamMember, newRole: string | null) => {
         router.visit(updateMember([team.slug, member.id]), {
             data: { role: newRole },
             preserveScroll: true,
@@ -194,17 +208,50 @@ export default function TeamEdit({
                                     }
                                 />
 
-                                {permissions.canCreateInvitation ? (
+                                <div className="flex flex-wrap justify-end gap-2">
+                                    {isProjectManager &&
+                                    batchInviteSlots > 0 ? (
+                                        <Button
+                                            variant="outline"
+                                            data-test="batch-invite-button"
+                                            onClick={() =>
+                                                setBatchDialogOpen(true)
+                                            }
+                                        >
+                                            <UserPlus /> Add teammates
+                                        </Button>
+                                    ) : null}
+                                    {permissions.canCreateInvitation ? (
+                                        <Button
+                                            data-test="invite-member-button"
+                                            onClick={() =>
+                                                setInviteDialogOpen(true)
+                                            }
+                                        >
+                                            <UserPlus /> Invite member
+                                        </Button>
+                                    ) : null}
+                                </div>
+                            </div>
+
+                            {isProjectManager && members.length > 1 ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+                                    <span>
+                                        You are the Project Manager. You can
+                                        hand the role to a teammate.
+                                    </span>
                                     <Button
-                                        data-test="invite-member-button"
+                                        variant="outline"
+                                        size="sm"
+                                        data-test="transfer-manager-button"
                                         onClick={() =>
-                                            setInviteDialogOpen(true)
+                                            setTransferDialogOpen(true)
                                         }
                                     >
-                                        <UserPlus /> Invite member
+                                        Transfer Project Manager role
                                     </Button>
-                                ) : null}
-                            </div>
+                                </div>
+                            ) : null}
 
                             <div className="space-y-3">
                                 {members.map((member) => (
@@ -230,67 +277,80 @@ export default function TeamEdit({
                                         </div>
 
                                         <div className="flex items-center gap-2">
-                                            {member.role !== 'owner' &&
-                                            permissions.canUpdateMember ? (
-                                                <DropdownMenu>
-                                                    <DropdownMenuTrigger
-                                                        asChild
-                                                    >
-                                                        <Button
-                                                            variant="outline"
-                                                            size="sm"
-                                                            data-test="member-role-trigger"
+                                            {isStudentTeam ? (
+                                                isProjectManager &&
+                                                member.teamRole !==
+                                                    'project_manager' ? (
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
                                                         >
-                                                            {member.role_label}
-                                                            <ChevronDown className="ml-2 h-4 w-4 opacity-50" />
-                                                        </Button>
-                                                    </DropdownMenuTrigger>
-                                                    <DropdownMenuContent>
-                                                        {availableRoles.map(
-                                                            (role) => {
-                                                                /*
-                                                                 * One holder
-                                                                 * per title —
-                                                                 * except the
-                                                                 * one this
-                                                                 * member
-                                                                 * already has.
-                                                                 */
-                                                                const taken =
-                                                                    takenRoles.includes(
-                                                                        role.value,
-                                                                    ) &&
-                                                                    role.value !==
-                                                                        member.role;
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                data-test="member-role-trigger"
+                                                            >
+                                                                {
+                                                                    member.teamRoleLabel
+                                                                }
+                                                                <ChevronDown className="ml-2 h-4 w-4 opacity-50" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent>
+                                                            {availableRoles.map(
+                                                                (role) => {
+                                                                    /* One holder per role, except the one this member already has. */
+                                                                    const taken =
+                                                                        takenRoles.includes(
+                                                                            role.value,
+                                                                        ) &&
+                                                                        role.value !==
+                                                                            member.teamRole;
 
-                                                                return (
-                                                                    <DropdownMenuItem
-                                                                        key={
-                                                                            role.value
-                                                                        }
-                                                                        data-test="member-role-option"
-                                                                        disabled={
-                                                                            taken
-                                                                        }
-                                                                        onSelect={() =>
-                                                                            updateMemberRole(
-                                                                                member,
-                                                                                role.value,
-                                                                            )
-                                                                        }
-                                                                    >
-                                                                        {
-                                                                            role.label
-                                                                        }
-                                                                        {taken
-                                                                            ? ' · taken'
-                                                                            : ''}
-                                                                    </DropdownMenuItem>
-                                                                );
-                                                            },
-                                                        )}
-                                                    </DropdownMenuContent>
-                                                </DropdownMenu>
+                                                                    return (
+                                                                        <DropdownMenuItem
+                                                                            key={
+                                                                                role.value
+                                                                            }
+                                                                            data-test="member-role-option"
+                                                                            disabled={
+                                                                                taken
+                                                                            }
+                                                                            onSelect={() =>
+                                                                                updateMemberRole(
+                                                                                    member,
+                                                                                    role.value,
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            {
+                                                                                role.label
+                                                                            }
+                                                                            {taken
+                                                                                ? ' · taken'
+                                                                                : ''}
+                                                                        </DropdownMenuItem>
+                                                                    );
+                                                                },
+                                                            )}
+                                                            <DropdownMenuItem
+                                                                data-test="member-role-option"
+                                                                onSelect={() =>
+                                                                    updateMemberRole(
+                                                                        member,
+                                                                        null,
+                                                                    )
+                                                                }
+                                                            >
+                                                                Unassigned
+                                                            </DropdownMenuItem>
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                ) : (
+                                                    <Badge variant="secondary">
+                                                        {member.teamRoleLabel}
+                                                    </Badge>
+                                                )
                                             ) : (
                                                 <Badge variant="secondary">
                                                     {member.role_label}
@@ -425,6 +485,30 @@ export default function TeamEdit({
                             open={inviteDialogOpen}
                             onOpenChange={setInviteDialogOpen}
                         />
+                    ) : null}
+
+                    {isProjectManager ? (
+                        <>
+                            <BatchInviteDialog
+                                team={team}
+                                maxRows={batchInviteSlots}
+                                availableRoles={availableRoles}
+                                takenRoles={takenRoles}
+                                open={batchDialogOpen}
+                                onOpenChange={setBatchDialogOpen}
+                            />
+                            <TransferManagerDialog
+                                team={team}
+                                members={members.filter(
+                                    (member) =>
+                                        member.teamRole !== 'project_manager',
+                                )}
+                                availableRoles={availableRoles}
+                                takenRoles={takenRoles}
+                                open={transferDialogOpen}
+                                onOpenChange={setTransferDialogOpen}
+                            />
+                        </>
                     ) : null}
 
                     <RemoveMemberModal

@@ -15,7 +15,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Recommendation\RecommendationService;
 use App\Services\Recommendation\ScoresProjectsForText;
-use App\Support\HiringRule;
+use App\Support\StudentTier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -105,8 +105,14 @@ class ProjectBoardController extends Controller
                 ['value' => self::SORT_NEWEST, 'label' => 'Newest'],
             ],
             'canApply' => $student->isVerifiedForOperating(),
-            /* One build at a time, teammates included, so the board says so before they try. */
-            'holdsProjectInHand' => $student->isLockedToProject(),
+            /*
+             * At the tier's limit of active projects, teammates' included, so
+             * the board says so before they try (StudentTier). The prop keeps
+             * its old name; the screen hides Apply on it.
+             */
+            'holdsProjectInHand' => StudentTier::isAtCapacity($student),
+            /* Tier I or II and the slots in use, for the notice above the board. */
+            'tier' => StudentTier::summary($student),
             /*
              * Drives the analysis panel. True only when something was actually
              * scored on this request — a brief with nothing to go on gets no
@@ -290,7 +296,8 @@ class ProjectBoardController extends Controller
                 'appliedAt' => $application->created_at?->format('j M Y'),
             ],
             'canApply' => $student->isVerifiedForOperating(),
-            'holdsProjectInHand' => $student->isLockedToProject(),
+            'holdsProjectInHand' => StudentTier::isAtCapacity($student),
+            'tier' => StudentTier::summary($student),
             /*
              * Reporting a posting is open to any signed in student, verified
              * or not — a misleading listing is worth hearing about before the
@@ -316,10 +323,10 @@ class ProjectBoardController extends Controller
             ]);
         }
 
-        /* One student, one build, teammates included. See User::isLockedToProject(). */
-        if ($student->isLockedToProject()) {
+        /* As many active projects as the student's tier allows, the team's included (StudentTier). */
+        if (StudentTier::isAtCapacity($student)) {
             throw ValidationException::withMessages([
-                'application' => "You are already working on a project, your own or your team's. You can apply again once the client completes it.",
+                'application' => StudentTier::refusal($student),
             ]);
         }
 
@@ -424,10 +431,11 @@ class ProjectBoardController extends Controller
          * a thing as an invite-only or school-restricted posting.
          */
         /*
-         * A student who has finished a project only sees, and so can only
-         * apply to, clients who have finished one too (HiringRule).
+         * Every student sees every open posting, whatever either side has
+         * finished before: tiers cap how much a student takes on at once,
+         * never who they can see (StudentTier).
          */
-        return HiringRule::openTo(Project::query()->publiclyVisible(), $student);
+        return Project::query()->publiclyVisible();
     }
 
     /**

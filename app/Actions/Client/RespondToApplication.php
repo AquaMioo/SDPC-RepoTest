@@ -10,7 +10,7 @@ use App\Models\Application;
 use App\Models\Conversation;
 use App\Models\User;
 use App\Notifications\Client\StudentAccepted;
-use App\Support\HiringRule;
+use App\Support\StudentTier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -30,36 +30,28 @@ class RespondToApplication
      */
     public function handle(Application $application, ApplicationStatus $status, User $responder): Application
     {
-        /*
-         * A student holds one build at a time. The cap binds at acceptance
-         * rather than at signing, even though signing is what starts the work:
-         * a student who has been accepted is spoken for, and letting a second
-         * client accept them while the first agreement is being drawn up would
-         * hand them two contracts to choose between.
-         *
-         * A client can still invite and shortlist somebody who is busy.
-         */
-        if ($status === ApplicationStatus::Accepted && $application->student->isLockedToProject()) {
-            throw ValidationException::withMessages([
-                /*
-                 * Says what happened, what it means for them, and when it
-                 * changes — a refusal that only says no leaves the client
-                 * wondering whether to keep waiting on this student.
-                 *
-                 * "Committed to" rather than "signed for": the cap binds at
-                 * acceptance, so this fires for a student whose agreement is
-                 * still being drawn up and not yet signed by anybody.
-                 */
-                'status' => $application->student->name.' has already been taken on for another project, so they cannot be hired for this one yet. You can keep them shortlisted — they become available again once that build is finished.',
-            ]);
-        }
-
-        /* A new client cannot hire a student who has finished a project. */
-        if ($status === ApplicationStatus::Accepted && ! HiringRule::allows($application->student, $application->project->team)) {
-            throw ValidationException::withMessages(['status' => HiringRule::refusal()]);
-        }
-
         return DB::transaction(function () use ($application, $status, $responder) {
+            /*
+             * A student takes on as many projects as their tier allows (Tier I
+             * one, Tier II three), their team's included. The cap binds at
+             * acceptance rather than at signing: a student who has been
+             * accepted is spoken for. Checked under a lock on the student and
+             * their team, so two clients accepting at once cannot both fill
+             * the last slot.
+             *
+             * A client can still invite and shortlist somebody who is full.
+             */
+            if ($status === ApplicationStatus::Accepted) {
+                StudentTier::lockFor($application->student);
+
+                if (StudentTier::isAtCapacity($application->student)) {
+                    throw ValidationException::withMessages([
+                        'status' => StudentTier::refusal($application->student, toThemselves: false)
+                            .' '.__('You can keep them shortlisted.'),
+                    ]);
+                }
+            }
+
             $application->update([
                 'status' => $status,
                 'responded_by' => $responder->id,

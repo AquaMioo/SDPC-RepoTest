@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Teams;
 
+use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
 use App\Models\Conversation;
 use App\Models\Project;
@@ -93,7 +94,7 @@ class OneTeamPerStudentTest extends TestCase
             $this->actingAs($leader)
                 ->post(route('teams.invitations.store', $team), [
                     'email' => $invitee->email,
-                    'role' => TeamRole::ProjectManager->value,
+                    'role' => StudentTeamRole::SystemAnalyst->value,
                 ])
                 ->assertSessionHasErrors('email');
         }

@@ -9,7 +9,6 @@ use App\Enums\ContractRequestStatus;
 use App\Enums\ContractRequestType;
 use App\Enums\MemorandumSection;
 use App\Enums\TaskStatus;
-use App\Enums\TeamRole;
 use Carbon\CarbonInterface;
 use Database\Factories\AgreementFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -41,6 +40,7 @@ use Illuminate\Support\Carbon;
  * @property string $reference
  * @property int $version
  * @property AgreementTemplate $template
+ * @property int $moa_revision Which revision of the SDPC memorandum's wording it reads (config agreements.sdpc_memorandum.revision).
  * @property AgreementStatus $status
  * @property string|null $scope_summary
  * @property list<string>|null $deliverables
@@ -68,7 +68,7 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'project_id', 'application_id', 'team_id', 'student_id', 'reference',
-    'version', 'template', 'status', 'scope_summary', 'deliverables',
+    'version', 'template', 'moa_revision', 'status', 'scope_summary', 'deliverables',
     'intellectual_property_terms', 'confidentiality_terms', 'academic_terms',
     'starts_on', 'ends_on', 'total_amount', 'activated_at', 'completed_at', 'superseded_by',
 ])]
@@ -367,8 +367,7 @@ class Agreement extends Model
                 ->select('user_id')
                 ->whereIn('team_id', Membership::query()
                     ->select('team_id')
-                    ->where('user_id', $this->student_id)
-                    ->where('role', TeamRole::Owner->value)))
+                    ->where('user_id', $this->student_id)))
             ->get();
     }
 
@@ -419,6 +418,7 @@ class Agreement extends Model
         return [
             'status' => AgreementStatus::class,
             'template' => AgreementTemplate::class,
+            'moa_revision' => 'integer',
             'deliverables' => 'array',
             'starts_on' => 'date',
             'ends_on' => 'date',

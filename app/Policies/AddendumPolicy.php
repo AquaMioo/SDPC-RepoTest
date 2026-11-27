@@ -6,7 +6,6 @@ use App\Enums\AddendumStatus;
 use App\Enums\AgreementParty;
 use App\Enums\AgreementStatus;
 use App\Enums\TeamPermission;
-use App\Enums\TeamRole;
 use App\Models\Addendum;
 use App\Models\AddendumService;
 use App\Models\Agreement;
@@ -180,7 +179,11 @@ class AddendumPolicy
     }
 
     /**
-     * Whether the user is on a team the signing student owns.
+     * Whether the user is on the signing student's team.
+     *
+     * Membership, not ownership: the team's Project Manager can hand the role
+     * (and the team's ownership) to a teammate, and the build the signer
+     * signed stays the whole team's work either way.
      */
     protected function isStudentsTeammate(User $user, Agreement $agreement): bool
     {
@@ -188,8 +191,7 @@ class AddendumPolicy
             ->where('user_id', $user->id)
             ->whereIn('team_id', Membership::query()
                 ->select('team_id')
-                ->where('user_id', $agreement->student_id)
-                ->where('role', TeamRole::Owner->value))
+                ->where('user_id', $agreement->student_id))
             ->exists();
     }
 }

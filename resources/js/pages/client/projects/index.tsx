@@ -1,5 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
-import { InfoIcon, PlusIcon, UsersThreeIcon } from '@phosphor-icons/react';
+import { PlusIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { Panel } from '@/components/sdpc/panel';
 import { Tag } from '@/components/sdpc/tag';
 import { Button } from '@/components/ui/button';
@@ -48,31 +48,14 @@ export default function ProjectsIndex({ projects, canCreate }: Props) {
                     )}
                 </div>
 
-                {/*
-                 * One posting at a time, so the board says why the post button
-                 * is gone rather than leaving a client hunting for it.
-                 * `.card` is unlayered CSS and wins over Tailwind's
-                 * flex-direction, hence the inner row instead of `flex-row`.
-                 */}
-                {!canCreate && projects.total > 0 && (
-                    <Panel className="mb-4">
-                        <div className="flex items-center gap-2.5">
-                            <InfoIcon className="shrink-0 text-muted-foreground" />
-                            <p className="m-0 text-[12.5px] text-muted-foreground">
-                                You can run one project at a time. Complete or
-                                archive your current posting to start a new one.
-                            </p>
-                        </div>
-                    </Panel>
-                )}
-
                 {projects.data.length === 0 ? (
                     <Panel padding="lg" gap="lg" className="items-start">
                         <h6 className="m-0">No projects yet</h6>
                         <p className="m-0 max-w-[52ch] text-[13px] leading-relaxed text-muted-foreground">
                             Post your first project to start matching with
-                            student developers. Postings are screened by an
-                            administrator before they go live.
+                            student developers. A posting goes live as soon as
+                            you publish it, and you can post as many as you
+                            need.
                         </p>
                         {canCreate && (
                             <Button asChild>

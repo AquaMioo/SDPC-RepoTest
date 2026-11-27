@@ -10,31 +10,30 @@ use Tests\Feature\Agreements\Concerns\StartsCollaboration;
 use Tests\TestCase;
 
 /**
- * Once a collaboration ends the business may post again, and the dashboard's
- * "Post a Job" button has to come back with it (owner, 2026-10-18: it stayed
- * hidden after completing).
+ * The dashboard's "Post a Job" button.
+ *
+ * It once stayed hidden after a collaboration was completed (owner,
+ * 2026-10-18). Since clients may run several projects at once (2026-11-28)
+ * it is there throughout: during a collaboration and after it.
  */
 class PostAfterCollaborationTest extends TestCase
 {
     use RefreshDatabase, StartsCollaboration;
 
-    public function test_post_a_job_returns_to_the_dashboard_after_the_collaboration_is_completed(): void
+    public function test_post_a_job_stays_on_the_dashboard_during_and_after_a_collaboration(): void
     {
         ['client' => $client, 'agreement' => $agreement] = $this->collaboration();
 
-        /* Not gone: disabled, naming the posting that holds the slot. */
         $this->dashboard($client)->assertInertia(fn (Assert $page) => $page
-            ->where('canPostProject', false)
-            ->where('postingSlot.title', $agreement->project->title)
-            ->where('postingSlot.statusLabel', $agreement->project->status->label()));
+            ->where('canPostProject', true)
+            ->missing('postingSlot'));
 
         $this->actingAs($client)
             ->post(route('agreements.completion.store', ['current_team' => $client->currentTeam, 'agreement' => $agreement]), ['rating' => 5])
             ->assertSessionHasNoErrors();
 
         $this->dashboard($client->fresh())->assertInertia(fn (Assert $page) => $page
-            ->where('canPostProject', true)
-            ->where('postingSlot', null));
+            ->where('canPostProject', true));
     }
 
     private function dashboard(User $client): TestResponse

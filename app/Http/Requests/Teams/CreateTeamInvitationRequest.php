@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests\Teams;
 
-use App\Enums\TeamRole;
+use App\Enums\StudentTeamRole;
 use App\Models\Team;
 use App\Rules\RegisteredStudent;
 use App\Rules\UnclaimedTeamRole;
@@ -28,9 +28,9 @@ class CreateTeamInvitationRequest extends FormRequest
             // Only somebody who already has a student account: an invitation
             // cannot be accepted by an address nobody has signed up with.
             'email' => ['required', 'string', 'email', 'max:255', new RegisteredStudent, new UniqueTeamInvitation($team)],
-            // Only the job titles a team hands out. Rule::enum would also
-            // accept 'owner' and the two legacy values.
-            'role' => ['required', 'string', Rule::enum(TeamRole::class)->only(TeamRole::assignableCases()), new UnclaimedTeamRole($team)],
+            // Programmer, System Analyst or Quality Assurance Specialist —
+            // never Project Manager, which moves only by transfer.
+            'role' => ['required', 'string', Rule::enum(StudentTeamRole::class)->only(StudentTeamRole::assignableCases()), new UnclaimedTeamRole($team)],
         ];
     }
 }

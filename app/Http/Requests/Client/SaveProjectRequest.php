@@ -4,6 +4,7 @@ namespace App\Http\Requests\Client;
 
 use App\Enums\ProjectStatus;
 use App\Models\Project;
+use App\Rules\UniquePostingTitle;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
@@ -33,8 +34,14 @@ class SaveProjectRequest extends FormRequest
      */
     public function rules(): array
     {
+        $project = $this->route('project');
+
         return [
-            'title' => ['required', 'string', 'max:255'],
+            /* Not the same as another of the team's unfinished postings. */
+            'title' => ['required', 'string', 'max:255', new UniquePostingTitle(
+                $project instanceof Project ? $project->team : $this->user()?->currentTeam,
+                $project instanceof Project ? $project->id : null,
+            )],
             'description' => ['required', 'string', 'max:10000'],
             'objectives' => ['nullable', 'string', 'max:2000'],
             'category' => ['required', 'string', 'max:255'],

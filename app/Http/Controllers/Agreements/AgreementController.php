@@ -6,7 +6,6 @@ use App\Actions\Agreements\PresentAgreement;
 use App\Enums\AgreementParty;
 use App\Enums\AgreementStatus;
 use App\Enums\AgreementTemplate;
-use App\Enums\TeamRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Agreements\SaveAgreementRequest;
 use App\Models\Addendum;
@@ -42,25 +41,25 @@ class AgreementController extends Controller
     /**
      * Send the user to their agreement, or list them if there is more than one.
      *
-     * Both caps in the platform — one posting per business, one build per
-     * student — mean a single standing agreement is the normal case, so the
-     * nav link goes straight to the document rather than to a list of one.
+     * A business runs several projects and a Tier II student up to three, so
+     * a reader may hold several MOAs at once — awaiting signatures, active
+     * and past. Only a reader with exactly one agreement goes straight to the
+     * document; everyone else gets the list, each row with its title,
+     * counterparty, contract number, status and quick links.
      */
     public function index(Request $request, Team $currentTeam): RedirectResponse|Response
     {
         $user = $request->user();
 
         $agreements = $this->visibleTo($user)
-            ->with(['project.team.clientProfile', 'student'])
+            ->with(['project.team.clientProfile', 'student', 'addenda'])
             ->latest('id')
             ->get();
 
-        $standing = $agreements->filter(fn (Agreement $agreement): bool => ! $agreement->status->isFinal());
-
-        if ($standing->count() === 1) {
+        if ($agreements->count() === 1 && ! $agreements->first()->status->isFinal()) {
             return redirect()->route('agreements.show', [
                 'current_team' => $currentTeam,
-                'agreement' => $standing->first(),
+                'agreement' => $agreements->first(),
             ]);
         }
 
@@ -85,6 +84,8 @@ class AgreementController extends Controller
                         : ($agreement->project->team->clientProfile?->business_name
                             ?? $agreement->project->team->name),
                     'totalAmount' => $agreement->total_amount,
+                    /* The newest Project Extension Addendum, for the Addendum and Transaction Records links. */
+                    'addendumId' => $agreement->addenda->sortByDesc('id')->first()?->id,
                 ])
                 ->values()
                 ->all(),
@@ -153,7 +154,7 @@ class AgreementController extends Controller
     {
         Gate::authorize('view', $agreement);
 
-        $form = $agreement->template->blankForm();
+        $form = $agreement->template->blankForm($agreement->moa_revision ?? 1);
 
         abort_if($form === null, HttpResponse::HTTP_NOT_FOUND);
 
@@ -245,13 +246,14 @@ class AgreementController extends Controller
     protected function visibleTo(User $user)
     {
         /*
-         * The leaders of the teams this user is on. Their signed contracts are
+         * Everyone on the teams this user is on. Their signed contracts are
          * the ones the user is building against as a teammate — see
          * AgreementPolicy::view, which decides the same thing for one row.
+         * Membership rather than ownership, so a Project Manager transfer
+         * leaves every teammate's view of a signed build where it was.
          */
         $teamLeaders = Membership::query()
             ->select('user_id')
-            ->where('role', TeamRole::Owner->value)
             ->whereIn('team_id', $user->teams()->select('teams.id'));
 
         return Agreement::query()

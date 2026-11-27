@@ -20,6 +20,7 @@ import { useCurrentTeam } from '@/hooks/use-current-team';
 import { store as messagesStore } from '@/routes/messages';
 import { show as projectsShow } from '@/routes/projects';
 import { store as invitationsStore } from '@/routes/projects/invitations';
+import type { StudentTierSummary } from '@/types';
 
 type Props = {
     student: {
@@ -64,8 +65,10 @@ type Props = {
     }[];
     invitableProjects: { id: number; slug: string; title: string }[];
     canInvite: boolean;
-    /** Already taken on by a client: one project at a time. */
+    /** Every project slot the student's tier allows is in use. */
     isTaken: boolean;
+    /** Tier I or II and the active-project slots in use. */
+    capacity: StudentTierSummary;
     reportCategories: { value: string; label: string }[];
 };
 
@@ -75,6 +78,7 @@ export default function StudentProfile({
     invitableProjects,
     canInvite,
     isTaken,
+    capacity,
     reportCategories,
 }: Props) {
     const team = useCurrentTeam();
@@ -305,7 +309,20 @@ export default function StudentProfile({
 
                     <Panel padding="lg" gap="lg">
                         <div>
-                            <h6 className="m-0">Invite to a project</h6>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h6 className="m-0">Invite to a project</h6>
+                                <Tag
+                                    variant={
+                                        capacity.atCapacity
+                                            ? 'outline'
+                                            : 'accent'
+                                    }
+                                    data-test="student-capacity"
+                                >
+                                    {capacity.label} · {capacity.active}/
+                                    {capacity.max} active
+                                </Tag>
+                            </div>
                             <p className="m-0 text-[12.5px] text-muted-foreground">
                                 An invitation puts {student.name} on the
                                 posting's applicant list and opens a thread you
@@ -320,10 +337,12 @@ export default function StudentProfile({
                             </p>
                         ) : isTaken ? (
                             <p className="m-0 text-[12.5px] text-muted-foreground">
-                                {student.name} has already accepted an
-                                invitation from another client. A student works
-                                on one project at a time, so they can be invited
-                                again once that project is finished.
+                                {student.name} is at full capacity:{' '}
+                                {capacity.label}, {capacity.active}/
+                                {capacity.max} active{' '}
+                                {capacity.max === 1 ? 'project' : 'projects'}.
+                                They can accept an invitation once one of their
+                                projects is completed.
                             </p>
                         ) : invitableProjects.length === 0 ? (
                             <p className="m-0 text-[12.5px] text-muted-foreground">

@@ -8,7 +8,6 @@ use App\Contracts\StudentVerifier;
 use App\Enums\AgreementStatus;
 use App\Enums\ApplicationStatus;
 use App\Enums\CredentialStatus;
-use App\Enums\TeamRole;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Enums\VerificationStatus;
@@ -488,7 +487,12 @@ class User extends Authenticatable implements PasskeyUser
      */
     public function teammates(): Collection
     {
-        $team = $this->ownedTeams()->first();
+        /*
+         * The team this student is on, whoever owns it: a Project Manager
+         * can hand the role on, and the builds this student signed stay
+         * their whole team's work either way.
+         */
+        $team = $this->studentTeam();
 
         if ($team === null) {
             return new Collection;
@@ -530,9 +534,16 @@ class User extends Authenticatable implements PasskeyUser
             ->whereIn('id', static::projectHolderIds())
             ->whereIn('id', Membership::query()
                 ->select('user_id')
-                ->where('role', TeamRole::Owner->value)
                 ->whereIn('team_id', Membership::query()->select('team_id')->where('user_id', $this->id)))
             ->first();
+    }
+
+    /**
+     * The one team a student is on: their own, or the one they joined.
+     */
+    public function studentTeam(): ?Team
+    {
+        return $this->teams()->orderBy('team_members.id')->first();
     }
 
     /**
@@ -545,9 +556,9 @@ class User extends Authenticatable implements PasskeyUser
      */
     public function scopeLockedToProject(Builder $query): void
     {
+        /* Any team with a member holding a build — whoever is its Project Manager now. */
         $holdingTeams = Membership::query()
             ->select('team_id')
-            ->where('role', TeamRole::Owner->value)
             ->whereIn('user_id', static::projectHolderIds());
 
         $query->where(fn (Builder $inner) => $inner

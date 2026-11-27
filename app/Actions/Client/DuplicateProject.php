@@ -5,6 +5,7 @@ namespace App\Actions\Client;
 use App\Enums\ProjectStatus;
 use App\Models\Project;
 use App\Models\User;
+use App\Rules\UniquePostingTitle;
 use Illuminate\Support\Facades\DB;
 
 class DuplicateProject
@@ -23,7 +24,7 @@ class DuplicateProject
                 'created_at', 'updated_at', 'deleted_at',
             ]);
 
-            $copy->title = "{$project->title} (copy)";
+            $copy->title = $this->freeTitle($project);
             $copy->slug = Project::generateUniqueSlug($copy->title);
             $copy->status = ProjectStatus::Draft;
             $copy->published_at = null;
@@ -39,5 +40,27 @@ class DuplicateProject
 
             return $copy->refresh();
         });
+    }
+
+    /**
+     * "Title (copy)", or "(copy 2)", "(copy 3)"… when the team already has an
+     * unfinished posting by that name, so a copy is never a duplicate the
+     * posting form would refuse (App\Rules\UniquePostingTitle).
+     */
+    protected function freeTitle(Project $project): string
+    {
+        $taken = Project::query()
+            ->forTeam($project->team)
+            ->unfinished()
+            ->pluck('title')
+            ->map(fn (string $title): string => UniquePostingTitle::normalise($title));
+
+        for ($copy = 1; ; $copy++) {
+            $title = $copy === 1 ? "{$project->title} (copy)" : "{$project->title} (copy {$copy})";
+
+            if (! $taken->contains(UniquePostingTitle::normalise($title))) {
+                return $title;
+            }
+        }
     }
 }

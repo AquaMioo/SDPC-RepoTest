@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Teams;
 
+use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
 use App\Models\Team;
 use App\Models\User;
@@ -24,15 +25,15 @@ class TeamMemberTest extends TestCase
         $response = $this
             ->actingAs($owner)
             ->patch(route('teams.members.update', [$team, $member]), [
-                'role' => TeamRole::ProjectManager->value,
+                'role' => StudentTeamRole::Programmer->value,
             ]);
 
         $response->assertRedirect(route('teams.edit', $team));
 
-        $this->assertEquals(
-            TeamRole::ProjectManager->value,
-            $team->members()->where('user_id', $member->id)->first()->pivot->role->value,
-        );
+        /* The job is the team role; the permissions stay those of a Member. */
+        $pivot = $team->members()->where('user_id', $member->id)->first()->pivot;
+        $this->assertSame(StudentTeamRole::Programmer, $pivot->team_role);
+        $this->assertSame(TeamRole::Member, $pivot->role);
     }
 
     public function test_team_member_roles_cannot_be_updated_by_non_owners()
@@ -49,7 +50,7 @@ class TeamMemberTest extends TestCase
         $response = $this
             ->actingAs($admin)
             ->patch(route('teams.members.update', [$team, $member]), [
-                'role' => TeamRole::ProjectManager->value,
+                'role' => StudentTeamRole::Programmer->value,
             ]);
 
         $response->assertForbidden();

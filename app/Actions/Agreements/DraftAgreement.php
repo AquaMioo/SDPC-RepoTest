@@ -46,6 +46,7 @@ class DraftAgreement
                 'version' => 1,
                 /* The SDPC Memorandum of Agreement. */
                 'template' => AgreementTemplate::SdpcMemorandum,
+                'moa_revision' => config('agreements.sdpc_memorandum.revision'),
                 'status' => AgreementStatus::Draft,
                 /* The brief is the honest starting point for the scope. */
                 'scope_summary' => $project->description,

@@ -36,7 +36,8 @@ class SeatTeammatesInProjectChat
     public function handle(User $holder, bool $notify = true): void
     {
         $teammates = $holder->teammates();
-        $team = $holder->ownedTeams()->first();
+        /* The holder's team, whether or not they still lead it (Project Manager transfer). */
+        $team = $holder->studentTeam();
 
         if ($teammates->isEmpty() || $team === null) {
             return;
