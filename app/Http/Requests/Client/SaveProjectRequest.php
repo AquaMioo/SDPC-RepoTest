@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Client;
 
+use App\Enums\ProjectCategory;
 use App\Enums\ProjectStatus;
 use App\Models\Project;
 use App\Rules\UniquePostingTitle;
@@ -44,7 +45,10 @@ class SaveProjectRequest extends FormRequest
             )],
             'description' => ['required', 'string', 'max:10000'],
             'objectives' => ['nullable', 'string', 'max:2000'],
-            'category' => ['required', 'string', 'max:255'],
+            /* One of App\Enums\ProjectCategory, or the off-list one this posting already has. */
+            'category' => ['required', 'string', 'max:255', Rule::in(ProjectCategory::acceptedFor(
+                $project instanceof Project ? $project->category : null,
+            ))],
             'industry' => ['nullable', 'string', 'max:255'],
 
             'skills' => ['array', 'max:20'],

@@ -19,9 +19,11 @@ type Props = {
         statusLabel: string;
         skills: string[];
     };
+    /** App\Enums\ProjectCategory, plus this posting's own if it predates the list. */
+    categories: string[];
 };
 
-export default function EditProject({ project }: Props) {
+export default function EditProject({ project, categories }: Props) {
     const team = useCurrentTeam();
 
     const { data, setData, patch, transform, processing, errors, isDirty } =
@@ -85,7 +87,12 @@ export default function EditProject({ project }: Props) {
                     </Tag>
                 </div>
 
-                <ProjectForm data={data} setData={setData} errors={errors} />
+                <ProjectForm
+                    data={data}
+                    setData={setData}
+                    errors={errors}
+                    categories={categories}
+                />
 
                 <div className="flex flex-wrap items-center gap-2.5">
                     {isDraft && (

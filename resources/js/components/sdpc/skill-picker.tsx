@@ -49,15 +49,32 @@ export default function SkillPicker({
             return [];
         }
 
+        const squashedQuery = squash(query);
         const already = new Set(value.map((skill) => skill.toLowerCase()));
 
+        /*
+         * The list runs past a hundred skills, so a short query matches a
+         * lot: names that start with what was typed come first, and the
+         * punctuation-free form is compared too, so "nodejs" finds Node.js
+         * and "esp 32" finds ESP32.
+         */
         return suggestions
-            .filter(
-                (skill) =>
-                    skill.name.toLowerCase().includes(query) &&
-                    !already.has(skill.name.toLowerCase()),
+            .filter((skill) => {
+                const name = skill.name.toLowerCase();
+
+                return (
+                    !already.has(name) &&
+                    (name.includes(query) ||
+                        (squashedQuery !== '' &&
+                            squash(name).includes(squashedQuery)))
+                );
+            })
+            .sort(
+                (a, b) =>
+                    Number(!startsWith(a.name, query, squashedQuery)) -
+                    Number(!startsWith(b.name, query, squashedQuery)),
             )
-            .slice(0, 6);
+            .slice(0, 8);
     }, [draft, suggestions, value]);
 
     const commit = (raw: string) => {
@@ -69,7 +86,9 @@ export default function SkillPicker({
 
         /* Only what is on the list, spelled the way the list spells it. */
         const skill = suggestions.find(
-            (each) => each.name.toLowerCase() === typed.toLowerCase(),
+            (each) =>
+                each.name.toLowerCase() === typed.toLowerCase() ||
+                (squash(typed) !== '' && squash(each.name) === squash(typed)),
         )?.name;
 
         if (skill === undefined) {
@@ -245,5 +264,28 @@ export default function SkillPicker({
                 </ul>
             )}
         </div>
+    );
+}
+
+/**
+ * A name with its spaces and punctuation taken out, for loose comparison.
+ *
+ * "#" and "+" stay, because they are what tell C, C# and C++ apart.
+ */
+function squash(text: string): string {
+    return text.toLowerCase().replace(/[^\p{L}\p{N}#+]/gu, '');
+}
+
+/**
+ * Whether a skill's name begins with what was typed, written either way.
+ */
+function startsWith(
+    name: string,
+    query: string,
+    squashedQuery: string,
+): boolean {
+    return (
+        name.toLowerCase().startsWith(query) ||
+        (squashedQuery !== '' && squash(name).startsWith(squashedQuery))
     );
 }

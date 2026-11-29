@@ -19,7 +19,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Http/Controllers/Teams/** | .ai/rules/controllers-teams.md |
 | app/Http/Controllers/HomeController.php | .ai/rules/controllers.md |
 | resources/css/** | .ai/rules/css.md |
-| app/Enums/LegalDocument.php | .ai/rules/enums.md |
+| app/Enums/LegalDocument.php, app/Enums/ProjectCategory.php | .ai/rules/enums.md |
 | tests/Feature/** | .ai/rules/feature.md |
 | .env.example, railway-start.sh | .ai/rules/general.md |
 | resources/js/** | .ai/rules/js.md |
@@ -45,4 +45,5 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Http/Controllers/Student/**, app/Http/Controllers/Student/StudentEducationController.php, app/Http/Controllers/Student/LinkedGoogleAccountController.php | .ai/rules/student.md |
 | app/Support/StudentTier.php | .ai/rules/support.md |
 | app/Actions/Teams/** | .ai/rules/teams.md |
+| resources/js/types/client.ts | .ai/rules/types.md |
 | app/Services/Verification/** | .ai/rules/verification.md |

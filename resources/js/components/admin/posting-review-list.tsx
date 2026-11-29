@@ -363,36 +363,10 @@ function PostingDetailsDialog({
                             {posting.objectives ?? 'No objectives were given.'}
                         </Section>
 
-                        <div style={{ display: 'grid', gap: 6 }}>
-                            <span style={{ fontSize: 12, color: MUTED(55) }}>
-                                Skills
-                            </span>
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    gap: 8,
-                                    flexWrap: 'wrap',
-                                }}
-                            >
-                                {posting.skills.length === 0 ? (
-                                    <span
-                                        style={{
-                                            fontSize: 12.5,
-                                            color: MUTED(55),
-                                        }}
-                                    >
-                                        No skills listed.
-                                    </span>
-                                ) : (
-                                    posting.skills.map((skill) => (
-                                        <Tag key={skill} variant="outline">
-                                            {skill}
-                                        </Tag>
-                                    ))
-                                )}
-                            </div>
-                        </div>
-
+                        {/* No Skills section: clients describe the work rather
+                            than naming a stack, so it only ever said "No
+                            skills listed". The row above keeps any skills an
+                            older posting carries. */}
                         <DialogFooter className="gap-3">
                             <DialogClose asChild>
                                 <Button variant="secondary">Close</Button>

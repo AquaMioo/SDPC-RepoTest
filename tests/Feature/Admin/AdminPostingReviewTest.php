@@ -298,6 +298,36 @@ class AdminPostingReviewTest extends TestCase
                 ->where('postings.0.category', 'Management / inventory system'));
     }
 
+    public function test_the_details_popup_has_each_field_it_shows_for_a_new_category_posting(): void
+    {
+        $project = Project::factory()->create([
+            'status' => ProjectStatus::Open,
+            'category' => 'AR / VR & 3D interactive systems',
+            'industry' => 'Education',
+            'description' => 'An AR guide for our museum visitors.',
+            'objectives' => 'Show each exhibit in 3D.',
+            'published_at' => now()->subDays(2),
+        ]);
+
+        /*
+         * Status, Category, Industry, Published, Project description and
+         * Objectives. The popup no longer has a Skills section; the row's
+         * chips still read `skills`, so the payload keeps it.
+         */
+        $this->actingAs(User::factory()->admin()->create())
+            ->get(route('admin.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('postings.0.slug', $project->slug)
+                ->where('postings.0.status', 'open')
+                ->where('postings.0.statusLabel', ProjectStatus::Open->label())
+                ->where('postings.0.category', 'AR / VR & 3D interactive systems')
+                ->where('postings.0.industry', 'Education')
+                ->where('postings.0.publishedAt', '2 days ago')
+                ->where('postings.0.fullDescription', 'An AR guide for our museum visitors.')
+                ->where('postings.0.objectives', 'Show each exhibit in 3D.')
+                ->has('postings.0.skills'));
+    }
+
     public function test_the_whole_chain_from_posting_to_application_works(): void
     {
         Notification::fake();

@@ -23,10 +23,13 @@ class ClientModuleTaxonomySeeder extends Seeder
      * Practices postings ask for that are not technologies, so a student's
      * Skills card does not offer them.
      *
+     * System Analysis left this list on 2026-11-29: capstone teams do that
+     * work, so students may claim it (see the add_capstone_skills migration).
+     *
      * @var list<string>
      */
     private const NOT_TECHNOLOGIES = [
-        'System Analysis', 'Technical Writing', 'Quality Assurance', 'Project Management', 'Forecasting',
+        'Technical Writing', 'Quality Assurance', 'Project Management', 'Forecasting',
     ];
 
     /**
@@ -140,12 +143,16 @@ class ClientModuleTaxonomySeeder extends Seeder
                 'PHP', 'JavaScript', 'TypeScript', 'Python', 'Java',
                 'C#', 'Kotlin', 'Swift', 'Dart', 'Go',
                 'HTML', 'CSS', 'C', 'C++', 'Ruby', 'Rust', 'R', 'SQL',
+                'Java (Android)', 'C# (Unity)', 'Embedded C/C++', 'MicroPython',
             ],
             SkillType::Framework->value => [
                 'Laravel', 'React', 'Vue', 'Next.js', 'Livewire',
                 'Django', 'Flask', 'Spring Boot', 'Flutter', 'React Native',
                 '.NET', 'Tailwind CSS',
                 'Node.js', 'Express', 'Angular', 'Bootstrap', 'jQuery', 'Unity',
+                'Inertia.js', 'ASP.NET', 'WordPress', 'Ionic', 'WinForms', 'WPF', 'Electron',
+                'Unreal Engine', 'Godot', 'ARCore', 'ARKit', 'Vuforia', 'WebXR', 'OpenXR', 'Three.js',
+                'OpenCV', 'TensorFlow', 'PyTorch', 'Scikit-learn', 'Pandas',
             ],
             SkillType::Database->value => [
                 'MySQL', 'PostgreSQL', 'SQLite', 'MongoDB',
@@ -159,6 +166,16 @@ class ClientModuleTaxonomySeeder extends Seeder
                 'Deployment & DevOps',
                 'Git', 'GitHub', 'Docker', 'Linux', 'AWS', 'Azure',
                 'Google Cloud', 'Figma', 'REST APIs',
+                'Android Studio', 'GraphQL', 'WebSockets',
+                'Arduino', 'ESP32', 'ESP8266', 'Raspberry Pi', 'MQTT', 'Sensors & Actuators',
+                'PCB / Circuit Prototyping', 'Serial / Bluetooth / LoRa Communication',
+                'AR/VR', 'Blender', '3D Modeling', 'WebGL',
+                'Machine Learning', 'Deep Learning', 'Natural Language Processing (NLP)', 'Computer Vision',
+                'Predictive Modeling', 'LLM / Gemini API Integration', 'OCR',
+                'CI/CD', 'Nginx', 'Cloudflare',
+                'Network Security', 'Penetration Testing', 'OWASP', 'Encryption & Auth (OAuth / 2FA)',
+                'Linux Administration', 'Cisco Networking',
+                'Wireframing', 'Manual Testing', 'Automated Testing', 'Playwright / Cypress', 'Agile / Scrum',
             ],
         ];
 

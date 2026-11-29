@@ -1,7 +1,7 @@
 import Field from '@/components/sdpc/field';
 import { Panel } from '@/components/sdpc/panel';
 import { Input } from '@/components/ui/input';
-import { CATEGORIES, INDUSTRIES } from '@/types/client';
+import { INDUSTRIES } from '@/types/client';
 
 export type ProjectFormValues = {
     title: string;
@@ -20,6 +20,8 @@ type Props = {
         value: ProjectFormValues[K],
     ) => void;
     errors: Partial<Record<string, string>>;
+    /** From App\Enums\ProjectCategory, sent by the page's controller. */
+    categories: readonly string[];
 };
 
 const SELECT_CLASSES =
@@ -32,7 +34,12 @@ const SELECT_CLASSES =
  * and action bar, so "post a project" and "edit a posting" can differ in what
  * they submit while presenting identical fields.
  */
-export default function ProjectForm({ data, setData, errors }: Props) {
+export default function ProjectForm({
+    data,
+    setData,
+    errors,
+    categories,
+}: Props) {
     return (
         <>
             <Panel padding="lg" gap="lg">
@@ -60,7 +67,7 @@ export default function ProjectForm({ data, setData, errors }: Props) {
                                     setData('category', e.target.value)
                                 }
                             >
-                                {CATEGORIES.map((category) => (
+                                {categories.map((category) => (
                                     <option key={category}>{category}</option>
                                 ))}
                             </select>

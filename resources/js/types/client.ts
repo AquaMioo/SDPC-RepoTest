@@ -66,20 +66,16 @@ export type Paginated<T> = {
 };
 
 /*
- * Mirrors the option lists the design's posting form offers.
+ * Mirrors the industry list the design's posting form offers.
  *
- * Typed as readonly string[] rather than `as const`: these feed free-text
- * columns, so the form state is a plain string and a narrowed literal union
+ * Typed as readonly string[] rather than `as const`: it feeds a free-text
+ * column, so the form state is a plain string and a narrowed literal union
  * would just fight every assignment.
+ *
+ * Categories are not listed here: App\Enums\ProjectCategory owns them and the
+ * create and edit screens receive them as the `categories` prop, so the form,
+ * the validation and the matching read one list.
  */
-export const CATEGORIES: readonly string[] = [
-    'Web application',
-    'Mobile application',
-    'Management / inventory system',
-    'E-commerce or booking',
-    'Data & analytics',
-];
-
 export const INDUSTRIES: readonly string[] = [
     'Retail & grocery',
     'Logistics',
@@ -125,7 +121,7 @@ export function projectFormCompletion(data: CompletionInput): {
         },
         {
             label: 'Describe the users of the system',
-            done: data.description.length >= 160,
+            done: describesSystemUsers(data.description),
         },
         { label: 'List the objectives', done: Boolean(data.objectives.trim()) },
     ];
@@ -136,4 +132,40 @@ export function projectFormCompletion(data: CompletionInput): {
         percentage: Math.round((done / checklist.length) * 100),
         checklist,
     };
+}
+
+/**
+ * Who a description can say will use the system: roles, and the phrases that
+ * introduce them ("used by our cashiers", "for our staff").
+ *
+ * Whole words, any case, singular or plural. "user-friendly" and
+ * "client-side" are left out: they describe the software, not its users.
+ */
+const SYSTEM_USER_PATTERN = new RegExp(
+    [
+        String.raw`\b(?:end[- ])?users?\b(?!-friendly)`,
+        String.raw`\b(?:staff|employees?|personnel|faculty|teams?|members?)\b`,
+        String.raw`\b(?:managers?|admins?|administrators?|owners?|operators?|supervisors?)\b`,
+        String.raw`\b(?:cashiers?|clerks?|receptionists?|accountants?|secretar(?:y|ies)|encoders?)\b`,
+        String.raw`\b(?:customers?|clients?(?!-side)|buyers?|sellers?|tenants?|guests?|visitors?|residents?)\b`,
+        String.raw`\b(?:students?|teachers?|instructors?|parents?)\b`,
+        String.raw`\b(?:patients?|doctors?|nurses?|pharmacists?)\b`,
+        String.raw`\b(?:drivers?|riders?|couriers?|technicians?)\b`,
+        String.raw`\b(?:branch(?:es)?|warehouses?)\b`,
+        String.raw`\b(?:used|utili[sz]ed|accessed|operated)\s+by\b`,
+        String.raw`\bfor\s+our\b`,
+        String.raw`\bwho\s+will\s+use\b`,
+    ].join('|'),
+    'i',
+);
+
+/**
+ * Whether a project description says who will use the system.
+ *
+ * This used to be `description.length >= 160` — a length check under a label
+ * about users — so a short brief naming its cashiers stayed unlit and capped
+ * the meter at 67%, while a long one naming nobody passed.
+ */
+export function describesSystemUsers(description: string): boolean {
+    return SYSTEM_USER_PATTERN.test(description);
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Client;
 
 use App\Actions\Client\DuplicateProject;
 use App\Actions\Client\SaveProject;
+use App\Enums\ProjectCategory;
 use App\Enums\ProjectStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Client\SaveProjectRequest;
@@ -66,6 +67,7 @@ class ProjectController extends Controller
              * immediately.
              */
             'reviewedBeforeGoingLive' => ! config('projects.auto_approve'),
+            'categories' => ProjectCategory::values(),
         ]);
     }
 
@@ -175,6 +177,8 @@ class ProjectController extends Controller
 
         return Inertia::render('client/projects/edit', [
             'project' => $this->toDetail($project),
+            /* The list, plus this posting's own category if it predates the list. */
+            'categories' => ProjectCategory::acceptedFor($project->category),
         ]);
     }
 

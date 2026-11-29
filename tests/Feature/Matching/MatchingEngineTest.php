@@ -161,7 +161,7 @@ class MatchingEngineTest extends TestCase
 
         $result = app(MatchingEngine::class)->score($scope, $this->student(['mysql', 'forecasting']));
 
-        $this->assertContains('Mysql', $result->matchedSkills);
+        $this->assertContains('MySQL', $result->matchedSkills);
         $this->assertContains('Forecasting', $result->matchedSkills);
         $this->assertNotSame('', $result->insight);
         $this->assertNotSame('', $result->recommendation);

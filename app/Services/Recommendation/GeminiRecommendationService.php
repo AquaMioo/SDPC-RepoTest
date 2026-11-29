@@ -62,6 +62,18 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
      */
     protected const BUSY_KEY = 'gemini.busy.';
 
+    /**
+     * How the model should read a brief's category.
+     *
+     * A client filing a posting under "IoT / embedded & smart systems" or
+     * "AR / VR & 3D interactive systems" has said what kind of system it is,
+     * often more plainly than the description does. Each brief carries the
+     * skills its category usually takes (categorySkills()), and this tells the
+     * model to weigh them — so an Arduino and ESP32 student is not scored like
+     * a web-only one on a sensor network, and the reverse on a web brief.
+     */
+    protected const CATEGORY_INSTRUCTION = 'The category says what kind of system the brief is — web, mobile or desktop, management or inventory, e-commerce or booking, IoT and embedded hardware, AR/VR and 3D, AI and machine learning, data and analytics, games, cybersecurity and networks, or automation and integrations — and "category usually needs" lists the skills that kind of system is normally built with. Weigh those alongside the description: a student holding them (Arduino or ESP32 for IoT, Unity or ARCore for AR/VR, Python with TensorFlow or OpenCV for AI) is a far stronger fit than one with only unrelated web skills, and a web-only brief favours web skills over hardware or game engines.';
+
     public function __construct(
         protected ComputedRecommendationService $fallback,
         protected SkillInference $inference,
@@ -446,6 +458,7 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
                         'Judge skills only from the student\'s skills list: a skill missing from that list, or unrelated to the brief, adds nothing, and a student whose list is empty has no skill match.',
                         'Be strict: 90+ means an excellent fit they should apply to today, 50 means a stretch worth considering, under 30 means the wrong brief for them.',
                         'Recognise that a plain-English description and a technical term can mean the same work.',
+                        self::CATEGORY_INSTRUCTION,
                         'The insight must be one sentence addressed to the student, specific to this brief, and must never invent experience they have not claimed.',
                         'Give two to four factors: the named dimensions you judged on, each scored 0 to 100.',
                         'The recommendation is one sentence telling the student how to pitch themselves for this brief.',
@@ -461,6 +474,7 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
                             'id' => $project->id,
                             'title' => $project->title,
                             'category' => $project->category,
+                            'category_usually_needs' => $this->categorySkills($project),
                             'industry' => $project->industry,
                             'description' => $project->description,
                             'objectives' => $project->objectives,
@@ -726,6 +740,7 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
                         'Judge skills only from the candidate\'s skills list: a skill missing from that list, or unrelated to the brief, adds nothing, and a candidate whose list is empty has no skill match.',
                         'Be strict: 90+ means they could start tomorrow, 50 means a plausible stretch, under 30 means the wrong person.',
                         'Recognise that a plain-English description and a technical term can mean the same work.',
+                        self::CATEGORY_INSTRUCTION,
                         'The insight must be one sentence, specific to this candidate and this brief, and must never invent experience the profile does not claim.',
                         /*
                          * The reader sees this sentence. They do not see the
@@ -769,6 +784,8 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
         return collect([
             'Title' => $project->title,
             'Category' => $project->category,
+            /* What that kind of system is usually built with; see categorySkills(). */
+            'Category usually needs' => implode(', ', $this->categorySkills($project)),
             'Industry' => $project->industry,
             'Description' => $project->description,
             'Objectives' => $project->objectives,
@@ -778,6 +795,21 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
             ->filter()
             ->map(fn (string $value, string $label): string => $label.': '.$value)
             ->join("\n");
+    }
+
+    /**
+     * The skills a posting's category usually takes, by name.
+     *
+     * Read through the same vocabulary as the computed scorer's "Building
+     * this takes" chips (SkillInference), so the model and the fallback agree
+     * on what an IoT or AR/VR posting needs. Empty for a category whose name
+     * implies nothing, e.g. "Web application".
+     *
+     * @return list<string>
+     */
+    protected function categorySkills(Project $project): array
+    {
+        return $this->inference->namesFor($this->inference->fromText((string) $project->category));
     }
 
     /**

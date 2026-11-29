@@ -12,21 +12,26 @@ import { Tag } from '@/components/sdpc/tag';
 import { Button } from '@/components/ui/button';
 import { useCurrentTeam } from '@/hooks/use-current-team';
 import { store } from '@/routes/projects';
-import { CATEGORIES, INDUSTRIES, projectFormCompletion } from '@/types/client';
+import { INDUSTRIES, projectFormCompletion } from '@/types/client';
 
 type Props = {
     /** False when projects.auto_approve skips the admin review queue. */
     reviewedBeforeGoingLive: boolean;
+    /** App\Enums\ProjectCategory, in the order the form lists them. */
+    categories: string[];
 };
 
-export default function CreateProject({ reviewedBeforeGoingLive }: Props) {
+export default function CreateProject({
+    reviewedBeforeGoingLive,
+    categories,
+}: Props) {
     const team = useCurrentTeam();
 
     const form = useForm<ProjectFormValues>({
         title: '',
         description: '',
         objectives: '',
-        category: CATEGORIES[0],
+        category: categories[0] ?? '',
         industry: INDUSTRIES[0],
         skills: [],
         status: 'pending_review',
@@ -69,6 +74,7 @@ export default function CreateProject({ reviewedBeforeGoingLive }: Props) {
                         data={data}
                         setData={setData}
                         errors={errors}
+                        categories={categories}
                     />
 
                     <div className="flex flex-wrap items-center gap-2.5">

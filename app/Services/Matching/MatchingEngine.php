@@ -255,15 +255,15 @@ class MatchingEngine
     /**
      * Turn skill slugs into the names a person reads.
      *
+     * The stored names, not the slugs re-capitalised: a slug drops the
+     * punctuation, so C# read as "C" and Node.js as "Nodejs".
+     *
      * @param  Collection<int, string>  $slugs
      * @return list<string>
      */
     protected function names(Collection $slugs): array
     {
-        return $slugs
-            ->map(fn (string $slug) => str($slug)->replace('-', ' ')->title()->toString())
-            ->values()
-            ->all();
+        return $this->inference->namesFor($slugs);
     }
 
     /**
