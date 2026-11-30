@@ -44,10 +44,14 @@ export default function RemoveMemberModal({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Remove team member</DialogTitle>
+                    <DialogTitle>Vote to remove a member</DialogTitle>
                     <DialogDescription>
-                        Are you sure you want to remove{' '}
-                        <strong>{member?.name}</strong> from this team?
+                        Vote to remove <strong>{member?.name}</strong> from this
+                        team? They leave once everyone else on the team agrees;
+                        the others are notified and vote on the Team page.
+                        {member?.role === 'owner'
+                            ? ' They lead the team, so if the vote passes the next member to have joined leads it.'
+                            : ''}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -62,7 +66,7 @@ export default function RemoveMemberModal({
                         disabled={processing}
                         onClick={removeMember}
                     >
-                        Remove member
+                        Vote to remove
                     </Button>
                 </DialogFooter>
             </DialogContent>

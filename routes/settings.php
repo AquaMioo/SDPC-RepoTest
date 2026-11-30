@@ -88,6 +88,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('settings/teams/{team}/manager', [TeamMemberController::class, 'transferManager'])->name('teams.manager.transfer');
         Route::patch('settings/teams/{team}/members/{user}', [TeamMemberController::class, 'update'])->name('teams.members.update');
         Route::delete('settings/teams/{team}/members/{user}', [TeamMemberController::class, 'destroy'])->name('teams.members.destroy');
+        /* The "no" on a removal vote; destroy is the "yes". */
+        Route::post('settings/teams/{team}/members/{user}/keep', [TeamMemberController::class, 'keep'])->name('teams.members.keep');
 
         Route::post('settings/teams/{team}/invitations', [TeamInvitationController::class, 'store'])->name('teams.invitations.store');
         Route::delete('settings/teams/{team}/invitations/{invitation}', [TeamInvitationController::class, 'destroy'])->name('teams.invitations.destroy');

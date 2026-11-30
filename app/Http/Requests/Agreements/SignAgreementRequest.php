@@ -36,10 +36,12 @@ class SignAgreementRequest extends FormRequest
 
         return [
             /*
-             * Typed by the signatory rather than copied from their profile.
-             * A name they had to write themselves is the point of a signature.
+             * No signed_name any more (2026-11-30). The signature is the
+             * signed-in account's registered name, which
+             * AgreementSignatureController reads from the account itself; a
+             * name posted from the browser is ignored, so nobody can sign as
+             * somebody else by editing the form.
              */
-            'signed_name' => ['required', 'string', 'max:120'],
             'acknowledgements' => ['required', 'array'],
             'acknowledgements.*' => [
                 'required',

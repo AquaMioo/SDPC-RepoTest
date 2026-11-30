@@ -1,4 +1,4 @@
-import { Form, Head, router } from '@inertiajs/react';
+import { Form, Head, router, usePage } from '@inertiajs/react';
 import { ChevronDown, Mail, UserPlus, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
@@ -83,6 +83,13 @@ export default function TeamEdit({
     const [memberToRemove, setMemberToRemove] = useState<TeamMember | null>(
         null,
     );
+    /*
+     * Every member may start or join a vote to remove anybody else — the lead
+     * included (the team then passes to the next member who joined). Nobody
+     * votes on themselves; they leave instead.
+     */
+    const viewerId = usePage<{ auth?: { user?: { id: number } | null } }>()
+        .props.auth?.user?.id;
     const [cancelInvitationDialogOpen, setCancelInvitationDialogOpen] =
         useState(false);
     const [invitationToCancel, setInvitationToCancel] =
@@ -357,8 +364,8 @@ export default function TeamEdit({
                                                 </Badge>
                                             )}
 
-                                            {member.role !== 'owner' &&
-                                            permissions.canRemoveMember ? (
+                                            {isStudentTeam &&
+                                            member.id !== viewerId ? (
                                                 <TooltipProvider>
                                                     <Tooltip>
                                                         <TooltipTrigger asChild>
@@ -376,7 +383,9 @@ export default function TeamEdit({
                                                             </Button>
                                                         </TooltipTrigger>
                                                         <TooltipContent>
-                                                            <p>Remove member</p>
+                                                            <p>
+                                                                Vote to remove
+                                                            </p>
                                                         </TooltipContent>
                                                     </Tooltip>
                                                 </TooltipProvider>

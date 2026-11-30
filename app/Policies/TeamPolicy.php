@@ -46,7 +46,13 @@ class TeamPolicy
     public function leave(User $user, Team $team): bool
     {
         return $user->belongsToTeam($team)
-            && ! $user->ownsTeam($team)
+            /*
+             * The leader may go too, once somebody else is on the team: it
+             * passes to the next member in join order (PassTeamLeadership).
+             * A team that is only its leader has nobody to pass to, and
+             * leaving it would just hand them an identical new one.
+             */
+            && (! $user->ownsTeam($team) || $team->members()->where('users.id', '!=', $user->id)->exists())
             /*
              * Not while the team is on a build. Leaving would free the student
              * to apply elsewhere and leave the client a developer short, so a

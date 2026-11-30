@@ -31,7 +31,10 @@ class SignAddendumRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'signed_name' => ['required', 'string', 'max:120'],
+            /*
+             * No signed_name: AddendumSignatureController signs with the
+             * signed-in account's registered name and ignores anything posted.
+             */
             'agreed' => ['accepted'],
         ];
     }
@@ -44,7 +47,6 @@ class SignAddendumRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'signed_name.required' => __('Type your full name to sign.'),
             'agreed.accepted' => __('Confirm that you have read the addendum and agree to it.'),
         ];
     }

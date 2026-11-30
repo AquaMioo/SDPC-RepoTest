@@ -14,3 +14,6 @@ Channels: an invitation is addressed to an email, not to an account. Teams\TeamI
 
 ## Every OTP purpose needs its own subject and reason in EmailOneTimePassword
 EmailOneTimePassword::subject() and reason() are match expressions with no default. Notification::fake() never builds the email, so a OneTimePasswordPurpose case missing from them passes every feature test and throws only when a code is really mailed. SchoolEmail shipped that way (fixed 2026-09-20). When adding a purpose, add both lines; RegistrationOtpTest::test_every_purpose_renders_an_email renders every case.
+
+## A removal vote notifies once, and its rows are rewritten with the outcome
+Teams\RemovalVoteStarted (database only, not queued) goes to every member with a say except the one who opened the vote, and only when the vote opens. RemovalVoteStarted::conclude() rewrites those same rows with outcome passed / rejected / left (and new_leader_name), marking them unread for everyone but the person who ended it — never a second notification. PresentNotification's 'team.removal_vote' arm links an open vote to route('teams.index').'#team-votes', the Team page panel that every member (not only the leader) votes from.

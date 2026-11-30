@@ -64,31 +64,21 @@ class HandleInertiaRequests extends Middleware
                 'home' => fn (): ?string => $user === null ? null : AuthHome::for($user),
             ],
             /*
-             * The header's chat icon carries this on every screen, so it is
-             * shared rather than passed page by page. Closured so the query
-             * only runs for a full page load, not a partial reload.
+             * The header's chat badge: how many MESSAGES are unread, not how
+             * many threads (it used to be threads, drawn as a bare dot). The
+             * header prints the number, 99+ past ninety-nine. Shared rather
+             * than passed page by page, and closured so the query only runs
+             * when a response actually carries it — every full load, plus the
+             * partial reload the header asks for when UnreadMessagesChanged
+             * arrives on the account's own channel.
              *
-             * latestMessage is eager loaded because isUnreadFor() reads it on
-             * every thread. Without it this is one query per conversation the
-             * user takes part in, on every full page load of every screen —
-             * the count cannot be pushed into SQL instead, since "unread"
-             * also depends on who sent the last message.
+             * Conversation::unreadMessageCountFor() counts only the threads
+             * the inbox draws (visibleTo), so the number never includes a
+             * line the screen could not account for.
              */
             'unreadMessages' => fn (): int => $user === null
                 ? 0
-                : Conversation::query()
-                    /*
-                     * visibleTo, so the badge counts the same threads the
-                     * inbox draws. On forParticipant it would keep counting
-                     * unread lines in the threads a signed agreement has since
-                     * closed off — a number the screen could not account for.
-                     */
-                    ->visibleTo($user)
-                    // members: which side of a group chat the user is on, without a query per thread.
-                    ->with(['latestMessage', 'members'])
-                    ->get()
-                    ->filter(fn (Conversation $thread) => $thread->isUnreadFor($user))
-                    ->count(),
+                : Conversation::unreadMessageCountFor($user),
             /*
              * The bell carries this on every screen, for the same reason the
              * chat icon does. Closured so the count is not queried on a

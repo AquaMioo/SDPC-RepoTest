@@ -1,4 +1,4 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     ArrowLeftIcon,
     DownloadSimpleIcon,
@@ -290,7 +290,7 @@ export default function AddendumShow({ addendum }: { addendum: Addendum }) {
 type Args = { current_team: string; agreement: number; addendum: number };
 
 /**
- * Section IX: each side types its name over the line and confirms it read the
+ * Section IX: each side signs with its account name and confirms it read the
  * addendum. Says first what still stops anyone signing, the way the
  * memorandum's signature panel does; the server refuses the same things.
  */
@@ -298,10 +298,16 @@ function SigningPanel({ addendum, args }: { addendum: Addendum; args: Args }) {
     const { viewer } = addendum;
     const [confirmCancel, setConfirmCancel] = useState(false);
     const [cancelling, setCancelling] = useState(false);
-    const form = useForm<{ signed_name: string; agreed: boolean }>({
-        signed_name: '',
+    /* The name the server signs with: the signed-in account's own. */
+    const accountName =
+        usePage<{ auth?: { user?: { name: string } | null } }>().props.auth
+            ?.user?.name ?? '';
+    const form = useForm<{ agreed: boolean }>({
         agreed: false,
     });
+    /* Why the server refused to sign (SignAddendum reports it under signed_name). */
+    const signingError = (form.errors as Partial<Record<string, string>>)
+        .signed_name;
 
     const sign = () =>
         form.post(signatureStore.url(args), { preserveScroll: true });
@@ -401,29 +407,38 @@ function SigningPanel({ addendum, args }: { addendum: Addendum; args: Args }) {
                             flexWrap: 'wrap',
                         }}
                     >
+                        {/*
+                         * Signed with the account's registered name, which the
+                         * server reads from the signed-in account
+                         * (AddendumSignatureController) — never typed here.
+                         */}
                         <div
                             className="field"
                             style={{ maxWidth: 320, flex: 1 }}
                         >
                             <label htmlFor="addendum-signed-name">
-                                Type your full name to sign
+                                Signing as
                             </label>
                             <Input
                                 id="addendum-signed-name"
-                                value={form.data.signed_name}
-                                maxLength={120}
-                                autoComplete="off"
-                                placeholder="Your name, as you would write it"
-                                aria-invalid={Boolean(form.errors.signed_name)}
-                                onChange={(event) =>
-                                    form.setData(
-                                        'signed_name',
-                                        event.target.value,
-                                    )
-                                }
+                                value={accountName}
+                                readOnly
+                                aria-readonly="true"
+                                data-test="addendum-signature-account-name"
+                                aria-invalid={Boolean(signingError)}
                             />
+                            <span
+                                style={{
+                                    marginTop: 4,
+                                    fontSize: 11,
+                                    color: MUTED(60),
+                                }}
+                            >
+                                Your account name is your signature on this
+                                addendum.
+                            </span>
                             <InputError
-                                message={form.errors.signed_name}
+                                message={signingError}
                                 className="mt-1 text-[11px]"
                             />
                         </div>
@@ -432,8 +447,7 @@ function SigningPanel({ addendum, args }: { addendum: Addendum; args: Args }) {
                             disabled={
                                 form.processing ||
                                 viewer.signingBlockedBy !== null ||
-                                !form.data.agreed ||
-                                form.data.signed_name.trim() === ''
+                                !form.data.agreed
                             }
                             onClick={sign}
                         >

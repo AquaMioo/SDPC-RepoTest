@@ -35,7 +35,8 @@ class AddendumSignatureController extends Controller
             $addendum,
             $request->user(),
             $party,
-            $request->string('signed_name')->trim()->toString(),
+            /* The account's registered name, never a name from the form. */
+            $request->user()->name,
         );
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $signed->status === AddendumStatus::Active

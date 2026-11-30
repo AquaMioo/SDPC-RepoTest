@@ -169,6 +169,33 @@ class ProjectExtensionTest extends TestCase
         $this->assertNull($addendum->refresh()->student_signed_at);
     }
 
+    /*
+     * The addendum is signed with each side's registered account name (CA1
+     * the student team lead, CA2 the client). A name typed into the request —
+     * here the other party's — is ignored.
+     */
+    public function test_each_side_signs_the_addendum_with_its_account_name(): void
+    {
+        ['client' => $client, 'student' => $student, 'agreement' => $agreement, 'addendum' => $addendum] = $this->readyToSign();
+
+        $this->actingAs($client)
+            ->post(route('agreements.addenda.signatures.store', $this->asParty($client, $agreement, ['addendum' => $addendum])), [
+                'signed_name' => $student->name,
+                'agreed' => true,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($student)
+            ->post(route('agreements.addenda.signatures.store', $this->asParty($student, $agreement, ['addendum' => $addendum])), [
+                'agreed' => true,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $addendum->refresh();
+        $this->assertSame($client->name, $addendum->client_signed_name);
+        $this->assertSame($student->name, $addendum->student_signed_name);
+    }
+
     public function test_the_second_signature_executes_it_with_a_thirty_seventy_split(): void
     {
         ['client' => $client, 'student' => $student, 'agreement' => $agreement, 'addendum' => $addendum] = $this->readyToSign(10001);

@@ -10,6 +10,7 @@ use App\Rules\SchoolEmailAddress;
 use App\Support\PendingGoogleRegistration;
 use App\Support\PendingMicrosoftRegistration;
 use App\Support\PendingSchoolEmailRegistration;
+use App\Support\PersonName;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -57,8 +58,9 @@ trait RegistrationValidationRules
         $isStudent = $this->isRole($input, UserRole::Student);
 
         return [
-            'first_name' => ['required', 'string', 'max:255'],
-            'last_name' => ['required', 'string', 'max:255'],
+            /* Letters, spaces, periods, apostrophes and hyphens; saved title-cased (PersonName). */
+            'first_name' => ['required', 'string', 'max:255', PersonName::rule()],
+            'last_name' => ['required', 'string', 'max:255', PersonName::rule()],
             'email' => $viaGoogle || $viaMicrosoft || $isStudent
                 ? ['nullable']
                 /* A client registers with a Gmail inbox only — see GmailAddress for why the list alone was not enough. */
@@ -91,6 +93,8 @@ trait RegistrationValidationRules
     {
         return [
             'terms.accepted' => __('You must accept the Terms of Service to create an account.'),
+            'first_name.regex' => __('Your first name may only contain letters, spaces, periods, apostrophes and hyphens.'),
+            'last_name.regex' => __('Your last name may only contain letters, spaces, periods, apostrophes and hyphens.'),
             'password.min' => __('Password must be between 12 and 32 characters long.'),
             'password.max' => __('Password must be between 12 and 32 characters long.'),
             'business_name.required' => __('Please tell us the name of your business.'),

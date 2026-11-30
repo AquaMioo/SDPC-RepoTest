@@ -274,6 +274,50 @@ class PresentNotification
                     ? null
                     : route('teams.edit', ['team' => $this->text($data, 'team_slug')]),
             ],
+            /*
+             * A vote to remove a teammate (Teams\RemovalVoteStarted). One row
+             * per vote, rewritten with the outcome when it ends rather than
+             * followed by a second row. Links to the Team page's vote panel.
+             */
+            'team.removal_vote' => match ($this->text($data, 'outcome')) {
+                'passed' => [
+                    __(':target was removed from :team', [
+                        'target' => $this->text($data, 'target_name') ?? __('A member'),
+                        'team' => $this->text($data, 'team_name') ?? __('your team'),
+                    ]),
+                    $this->text($data, 'new_leader_name') === null
+                        ? __('Everyone else on the team agreed.')
+                        : __('Everyone else on the team agreed. :leader leads the team now.', ['leader' => $this->text($data, 'new_leader_name')]),
+                    route('teams.index'),
+                ],
+                'rejected' => [
+                    __('The vote to remove :target did not pass', [
+                        'target' => $this->text($data, 'target_name') ?? __('a member'),
+                    ]),
+                    __(':target stays on :team.', [
+                        'target' => $this->text($data, 'target_name') ?? __('They'),
+                        'team' => $this->text($data, 'team_name') ?? __('the team'),
+                    ]),
+                    route('teams.index'),
+                ],
+                'left' => [
+                    __(':target left :team', [
+                        'target' => $this->text($data, 'target_name') ?? __('A member'),
+                        'team' => $this->text($data, 'team_name') ?? __('the team'),
+                    ]),
+                    __('The vote to remove them is closed.'),
+                    route('teams.index'),
+                ],
+                default => [
+                    __(':voter started a vote to remove :target from :team', [
+                        'voter' => $this->text($data, 'sender_name') ?? __('A teammate'),
+                        'target' => $this->text($data, 'target_name') ?? __('a member'),
+                        'team' => $this->text($data, 'team_name') ?? __('your team'),
+                    ]),
+                    __('Open the Team page to approve or reject it.'),
+                    route('teams.index').'#team-votes',
+                ],
+            },
             'application.accepted' => [
                 __('You were accepted for :project', ['project' => $project ?? __('a project')]),
                 __('An agreement has been drafted. The work starts once both sides have signed it.'),

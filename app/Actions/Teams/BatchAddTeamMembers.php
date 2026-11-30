@@ -11,6 +11,7 @@ use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Notifications\Teams\AddedToTeam;
 use App\Services\Verification\SchoolEmailVerifier;
+use App\Support\PersonName;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -108,8 +109,9 @@ class BatchAddTeamMembers
      */
     protected function provision(Team $team, array $row, string $email, ?StudentTeamRole $role): User
     {
-        $firstName = trim($row['first_name']);
-        $lastName = trim($row['last_name']);
+        /* Saved title-cased, the same as a sign up (PersonName). */
+        $firstName = PersonName::format($row['first_name']);
+        $lastName = PersonName::format($row['last_name']);
 
         $user = new User;
         $user->forceFill([

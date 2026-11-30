@@ -43,6 +43,9 @@ export default function LeaveTeamModal({ team, open, onOpenChange }: Props) {
                         Are you sure you want to leave{' '}
                         <strong>{team?.name}</strong>? You'll get a team of your
                         own again.
+                        {team?.role === 'owner'
+                            ? ' You lead this team, so it passes to the next member who joined it.'
+                            : ''}
                     </DialogDescription>
                 </DialogHeader>
 

@@ -65,8 +65,10 @@ class TeamMemberTest extends TestCase
         $team->members()->attach($owner, ['role' => TeamRole::Owner->value]);
         $team->members()->attach($member, ['role' => TeamRole::Member->value]);
 
+        /* A vote answers back to the page it was cast from — here, the team window. */
         $response = $this
             ->actingAs($owner)
+            ->from(route('teams.edit', $team))
             ->delete(route('teams.members.destroy', [$team, $member]));
 
         $response->assertRedirect(route('teams.edit', $team));
@@ -92,6 +94,7 @@ class TeamMemberTest extends TestCase
          * one person's say-so.
          */
         $this->actingAs($admin)
+            ->from(route('teams.edit', $team))
             ->delete(route('teams.members.destroy', [$team, $member]))
             ->assertRedirect(route('teams.edit', $team));
 
@@ -188,6 +191,11 @@ class TeamMemberTest extends TestCase
         $this->assertFalse($member->fresh()->belongsToTeam($team));
     }
 
+    /*
+     * Since 2026-11-30 the owner CAN be voted out by the others (the team then
+     * passes on; see TeamLeadershipTransferTest). What this still pins: nobody,
+     * the owner included, removes themselves by vote — they leave instead.
+     */
     public function test_team_owner_cannot_be_removed()
     {
         $owner = User::factory()->student()->create();

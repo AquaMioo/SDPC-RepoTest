@@ -7,6 +7,7 @@ use App\Enums\OrganizationSize;
 use App\Models\Barangay;
 use App\Models\ClientProfile;
 use App\Models\Location;
+use App\Support\PersonName;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
@@ -45,7 +46,8 @@ class UpdateClientProfileRequest extends FormRequest
             'organization_size' => ['nullable', Rule::enum(OrganizationSize::class)],
             /* One line, so it stays a line. */
             'tagline' => ['nullable', 'string', 'max:160'],
-            'owner_name' => ['nullable', 'string', 'max:255'],
+            /* A person's name: saved title-cased like every other (PersonName). */
+            'owner_name' => ['nullable', 'string', 'max:255', PersonName::rule()],
             'address' => ['nullable', 'string', 'max:255'],
             /*
              * Both come from the seeded locations list, and the pair is checked
@@ -96,6 +98,11 @@ class UpdateClientProfileRequest extends FormRequest
             if ($this->has($field)) {
                 $normalised[$field] = $this->withScheme($this->input($field));
             }
+        }
+
+        /* Only when sent, like the fields above; an empty one stays empty. */
+        if (is_string($this->input('owner_name')) && trim($this->input('owner_name')) !== '') {
+            $normalised['owner_name'] = PersonName::format($this->input('owner_name'));
         }
 
         $this->merge($normalised);
@@ -208,6 +215,7 @@ class UpdateClientProfileRequest extends FormRequest
             'phone_number.regex' => 'Enter a Philippine number after +63: a mobile such as 917 123 4567, or a landline with its area code.',
             'website_url.url' => 'Enter a web address, such as yourbusiness.com.',
             'facebook_url.url' => 'Enter the link to your Facebook page, such as facebook.com/yourbusiness.',
+            'owner_name.regex' => 'The owner’s name may only contain letters, spaces, periods, apostrophes and hyphens.',
         ];
     }
 }

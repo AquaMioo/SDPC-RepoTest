@@ -15,3 +15,6 @@ Refresh the list with `php artisan email:update-disposable-domains` and commit t
 
 ## Client sign-up is Gmail-only, one account per inbox
 App\Rules\GmailAddress sits on the client `email` (and on GoogleAuthController::startRegistration). It requires @gmail.com, refuses "+tag" aliases, enforces Gmail's username format, allows at most 2 dots, and refuses an address whose canonical form (dots and tag removed, via REPLACE/LOWER on users.email and google_email) already has an account. Email-generator sites hand out dot and "+" aliases of shared Gmail inboxes, and the OTP alone cannot tell them apart. Students still sign up with their .edu.ph school address, which is untouched.
+
+## Person names are saved title-cased through App\Support\PersonName
+Since 2026-11-30 every person-name field validates with PersonName::rule() (letters incl. accents, spaces, . ' ’ -, starting with a letter) and is saved through PersonName::format(): CreateNewUser (first/last/name), ProfileUpdateRequest (name), BatchAddTeamMembers (first/last), UpdateClientProfileRequest (owner_name). Only one-case words change ("JUAN DELA CRUZ" → "Juan Dela Cruz"); mixed case ("McDonald") is kept; II–IX stay capitals. Never apply it to email, business_name or the admin account. Migration 2026_11_30_232127 backfilled existing users (admins skipped) and owner_name.

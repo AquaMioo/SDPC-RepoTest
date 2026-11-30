@@ -1,4 +1,5 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { useEcho } from '@laravel/echo-react';
 import {
     BellIcon,
     ChatCircleIcon,
@@ -24,6 +25,7 @@ import {
 } from '@/components/ui/tooltip';
 import { useCurrentTeam } from '@/hooks/use-current-team';
 import { useMod } from '@/hooks/use-mod';
+import { unreadBadgeLabel } from '@/lib/unread-badge';
 import { dashboard, projectManagement } from '@/routes';
 import { index as agreementsIndex } from '@/routes/agreements';
 import { dashboard as clientDashboard } from '@/routes/client';
@@ -39,6 +41,7 @@ import { index as transactionsIndex } from '@/routes/transactions';
 type SharedProps = {
     auth?: {
         user?: {
+            id: number;
             name: string;
             role: string;
             has_completed_onboarding?: boolean;
@@ -47,6 +50,7 @@ type SharedProps = {
         /** UserStatus value; "deactivated" confines the account to settings. */
         status?: string | null;
     };
+    /** Unread MESSAGES (not threads), counted by Conversation::unreadMessageCountFor. */
     unreadMessages?: number;
     unreadNotifications?: number;
     /** The bell's menu, shared by HandleInertiaRequests on every screen. */
@@ -327,6 +331,7 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
                                         ? 0
                                         : (page.props.unreadMessages ?? 0)
                                 }
+                                showCount
                                 active={isAt(messagesIndex.url(team.slug))}
                             >
                                 <ChatCircleIcon size={NAV_ICON} />
@@ -417,6 +422,9 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
             <AccountSessionGuard />
             {/* Calls happen in messages, which a deactivated account cannot open. */}
             {!isDeactivated && <IncomingCallAlert />}
+            {!isDeactivated && user !== null && (
+                <UnreadMessagesListener userId={user.id} />
+            )}
             {/* The first-login walkthrough, once per account (owner, 2026-10-18). */}
             {!isDeactivated &&
                 user !== null &&
@@ -484,6 +492,7 @@ function IconAction({
     href,
     pending,
     badge = 0,
+    showCount = false,
     active = false,
     children,
 }: {
@@ -492,6 +501,11 @@ function IconAction({
     pending?: string;
     /** Unread count; anything above zero paints a dot on the icon. */
     badge?: number;
+    /**
+     * Print the count in the badge instead of a dot — the chat icon, the
+     * way a messenger shows how many are waiting; 99+ past ninety-nine.
+     */
+    showCount?: boolean;
     /**
      * This icon's own screen is open. It turns the accent, the way a nav link
      * keeps its bar on its own page, so the header says where you are.
@@ -544,9 +558,21 @@ function IconAction({
                         }
                     >
                         {children}
-                        {badge > 0 && (
-                            <span aria-hidden="true" style={NAV_BADGE_DOT} />
-                        )}
+                        {badge > 0 &&
+                            (showCount ? (
+                                <span
+                                    aria-hidden="true"
+                                    data-test="unread-messages-badge"
+                                    style={NAV_BADGE_COUNT}
+                                >
+                                    {unreadBadgeLabel(badge)}
+                                </span>
+                            ) : (
+                                <span
+                                    aria-hidden="true"
+                                    style={NAV_BADGE_DOT}
+                                />
+                            ))}
                     </Link>
                 </Btn>
             </TooltipTrigger>
@@ -555,4 +581,47 @@ function IconAction({
             </TooltipContent>
         </Tooltip>
     );
+}
+
+/*
+ * The chat icon's count. Same accent and corner as the dot it replaces,
+ * grown into a pill so a number fits; min-width keeps one digit round.
+ */
+const NAV_BADGE_COUNT: CSSProperties = {
+    position: 'absolute',
+    top: 2,
+    right: 0,
+    minWidth: 16,
+    height: 16,
+    padding: '0 4px',
+    borderRadius: 999,
+    background: 'var(--color-accent)',
+    /* The site's text-on-accent, as on today's calendar day and active tags. */
+    color: 'var(--color-bg)',
+    fontSize: 10,
+    fontWeight: 600,
+    lineHeight: '16px',
+    textAlign: 'center',
+    pointerEvents: 'none',
+};
+
+/**
+ * Keeps the chat badge current on every screen.
+ *
+ * App\Events\UnreadMessagesChanged arrives on the account's own channel when a
+ * message comes in or is taken back, and when a thread is read here or by a
+ * teammate sharing the read marker. It carries no number, so the header asks
+ * for its own (a partial reload of the shared `unreadMessages`).
+ */
+function UnreadMessagesListener({ userId }: { userId: number }) {
+    useEcho(
+        `App.Models.User.${userId}`,
+        '.unread.changed',
+        () => {
+            router.reload({ only: ['unreadMessages'] });
+        },
+        [userId],
+    );
+
+    return null;
 }

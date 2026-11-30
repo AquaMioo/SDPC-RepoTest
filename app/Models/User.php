@@ -344,6 +344,34 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
+     * Determine if the account is a party to a contract that is still running.
+     *
+     * What stops a person deleting their own account (Settings): a contract
+     * being negotiated, awaiting signatures or active — work somebody is still
+     * relying on. A COMPLETED one does not count. It used to (hasContract()
+     * includes Completed), so anybody who had ever finished a project was told
+     * an existing project still had to be completed and could never leave.
+     * Deleting then removes the completed records with the account, which the
+     * confirmation dialog says before anything happens.
+     *
+     * Same two sides as hasContract(): the signing student, or anyone on the
+     * client's business team.
+     */
+    public function hasOngoingContract(): bool
+    {
+        return Agreement::query()
+            ->whereIn('status', [
+                AgreementStatus::Draft,
+                AgreementStatus::AwaitingSignatures,
+                AgreementStatus::Active,
+            ])
+            ->where(fn (Builder $query) => $query
+                ->where('student_id', $this->id)
+                ->orWhereIn('team_id', $this->teamMemberships()->select('team_id')))
+            ->exists();
+    }
+
+    /**
      * Determine if the account has registered a GCash number in Settings.
      */
     public function hasGcashAccount(): bool

@@ -381,6 +381,60 @@ class Conversation extends Model
     }
 
     /**
+     * Count the messages the given user has not read, across every thread.
+     *
+     * What the header's chat badge shows. Messages, not threads: ten lines in
+     * one thread are ten. A line counts when it is past the reader's side's
+     * read marker (by id, like isUnreadFor), was written by somebody else, and
+     * is still there for them — a line its sender took back, or one the
+     * reader hid, is not news. Threads are the inbox's own (visibleTo), so the
+     * badge never counts a line the inbox cannot show.
+     *
+     * One query for the threads and one for the count, however many threads
+     * there are: every thread's marker goes into a single WHERE.
+     */
+    public static function unreadMessageCountFor(User $user): int
+    {
+        /* members: which side of a group chat the user is on, without a query per thread. */
+        $threads = static::query()->visibleTo($user)->with('members')->get();
+
+        if ($threads->isEmpty()) {
+            return 0;
+        }
+
+        return Message::query()
+            ->whereNull('removed_at')
+            ->where(fn (Builder $query) => $query->whereNull('user_id')->orWhere('user_id', '!=', $user->id))
+            ->whereDoesntHave('hides', fn (Builder $hides) => $hides->where('user_id', $user->id))
+            ->where(function (Builder $query) use ($threads, $user): void {
+                foreach ($threads as $thread) {
+                    $query->orWhere(fn (Builder $unread) => $unread
+                        ->where('conversation_id', $thread->id)
+                        ->where('id', '>', (int) $thread->readMarkerFor($user)));
+                }
+            })
+            ->count();
+    }
+
+    /**
+     * Everyone who shares the given user's read marker on this thread.
+     *
+     * Each side has one marker (client_read_message_id or
+     * student_read_message_id), so when one teammate reads, the thread is read
+     * for every teammate on that side. Their badges change with it.
+     *
+     * @return SupportCollection<int, User>
+     */
+    public function sharingReadMarkerWith(User $user): SupportCollection
+    {
+        $side = $this->sideFor($user);
+
+        return $this->participants()
+            ->filter(fn (User $participant): bool => $this->sideFor($participant) === $side)
+            ->values();
+    }
+
+    /**
      * Mark the thread read for whichever side the user is on.
      */
     public function markReadFor(User $user): void

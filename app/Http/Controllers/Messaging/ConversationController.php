@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Messaging;
 
 use App\Actions\Messaging\AnnounceMessage;
+use App\Actions\Messaging\AnnounceUnreadChange;
 use App\Actions\Messaging\NotifyOfMessage;
 use App\Enums\MilestoneStatus;
 use App\Enums\UserRole;
@@ -43,6 +44,7 @@ class ConversationController extends Controller
     public function __construct(
         private readonly AnnounceMessage $announce,
         private readonly NotifyOfMessage $notify,
+        private readonly AnnounceUnreadChange $unread,
     ) {}
 
     /**
@@ -196,7 +198,19 @@ class ConversationController extends Controller
                 'studentTeam',
                 'members',
             ]);
+
+            $readBefore = $active->readMarkerFor($user);
             $active->markReadFor($user);
+
+            /*
+             * Reading moves this side's one marker, so the badge drops for
+             * everyone who shares it — this person's other tabs and, in a
+             * group chat, their teammates. Only when it actually moved: the
+             * thread's own polls come back here every thirty seconds.
+             */
+            if ($active->readMarkerFor($user) !== $readBefore) {
+                $this->unread->handle($active->sharingReadMarkerWith($user));
+            }
         }
 
         return Inertia::render('messaging/index', [
@@ -405,6 +419,9 @@ class ConversationController extends Controller
         $this->announce->handle($message);
         $this->notify->handle($message, $wasAlreadyUnread);
 
+        /* Every other participant's chat badge gains a line, wherever they are on the site. */
+        $this->unread->handle($conversation->participants()->reject(fn (User $participant): bool => $participant->is($user)));
+
         return back();
     }
 
@@ -468,6 +485,9 @@ class ConversationController extends Controller
         $message->reactions()->delete();
 
         $this->announce->handle($message);
+
+        /* A line taken back before it was read stops counting as unread. */
+        $this->unread->handle($conversation->participants()->reject(fn (User $participant): bool => $participant->is($request->user())));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Message removed.')]);
 

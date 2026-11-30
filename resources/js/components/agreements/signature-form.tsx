@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 
@@ -28,8 +28,8 @@ type Props = {
 };
 
 /**
- * The design's "Agreement acknowledgement" panel — four statements, a typed
- * name and the two answers a party can give.
+ * The design's "Agreement acknowledgement" panel — four statements, the
+ * signatory's account name and the two answers a party can give.
  *
  * Shared by the Agreement and Contract screens rather than written twice: they
  * put the same signature on the same document, and two copies of a signing
@@ -45,10 +45,18 @@ export default function SignatureForm({
 
     const { viewer } = agreement;
 
+    /* The name the server signs with: the signed-in account's own. */
+    const accountName =
+        usePage<{ auth?: { user?: { name: string } | null } }>().props.auth
+            ?.user?.name ?? '';
+
     const signature = useForm<{
-        signed_name: string;
         acknowledgements: string[];
-    }>({ signed_name: '', acknowledgements: [] });
+    }>({ acknowledgements: [] });
+
+    /* Why the server refused to sign (SignAgreement reports it under signed_name). */
+    const signingError = (signature.errors as Partial<Record<string, string>>)
+        .signed_name;
 
     const changes = useForm({ note: '' });
 
@@ -190,31 +198,38 @@ export default function SignatureForm({
                             flexWrap: 'wrap',
                         }}
                     >
+                        {/*
+                         * The signature is the account's registered name, read
+                         * by the server from the signed-in account
+                         * (AgreementSignatureController) — never typed here,
+                         * so nobody can sign in another person's name. Shown
+                         * read-only so the signatory sees what goes on the MoA.
+                         */}
                         <div
                             className="field"
                             style={{ maxWidth: 320, flex: 1 }}
                         >
-                            <label htmlFor="signed-name">
-                                Type your full name to sign
-                            </label>
+                            <label htmlFor="signed-name">Signing as</label>
                             <Input
                                 id="signed-name"
-                                value={signature.data.signed_name}
-                                maxLength={120}
-                                autoComplete="off"
-                                placeholder="Your name, as you would write it"
-                                aria-invalid={Boolean(
-                                    signature.errors.signed_name,
-                                )}
-                                onChange={(event) =>
-                                    signature.setData(
-                                        'signed_name',
-                                        event.target.value,
-                                    )
-                                }
+                                value={accountName}
+                                readOnly
+                                aria-readonly="true"
+                                data-test="signature-account-name"
+                                aria-invalid={Boolean(signingError)}
                             />
+                            <span
+                                style={{
+                                    marginTop: 4,
+                                    fontSize: 11,
+                                    color: MUTED(60),
+                                }}
+                            >
+                                Your account name is your signature on this
+                                agreement.
+                            </span>
                             <InputError
-                                message={signature.errors.signed_name}
+                                message={signingError}
                                 className="mt-1 text-[11px]"
                             />
                         </div>

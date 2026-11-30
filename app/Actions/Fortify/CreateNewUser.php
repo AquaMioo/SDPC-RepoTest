@@ -12,6 +12,7 @@ use App\Services\Verification\SchoolEmailVerifier;
 use App\Support\PendingGoogleRegistration;
 use App\Support\PendingMicrosoftRegistration;
 use App\Support\PendingSchoolEmailRegistration;
+use App\Support\PersonName;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -85,8 +86,9 @@ class CreateNewUser implements CreatesNewUsers
             ]);
         }
 
-        $firstName = trim($input['first_name']);
-        $lastName = trim($input['last_name']);
+        /* Saved title-cased: "nigen andrei" becomes "Nigen Andrei" (PersonName). */
+        $firstName = PersonName::format($input['first_name']);
+        $lastName = PersonName::format($input['last_name']);
         $name = trim($firstName.' '.$lastName);
 
         return DB::transaction(function () use ($input, $firstName, $lastName, $role, $name, $email, $google, $microsoft, $schoolEmail) {

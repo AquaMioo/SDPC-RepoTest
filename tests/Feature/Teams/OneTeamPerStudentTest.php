@@ -275,9 +275,15 @@ class OneTeamPerStudentTest extends TestCase
         $this->assertSame(0, $leader->fresh()->teams()->where('teams.id', '!=', $team->id)->count());
     }
 
+    /*
+     * Since 2026-11-30 a leader with teammates may leave, and the team passes
+     * to the next member (tests/Feature/Teams/TeamLeadershipTransferTest). A
+     * leader alone on their team still cannot: there is nobody to pass it to.
+     */
     public function test_the_leader_cannot_leave_their_own_team(): void
     {
-        [$leader, $team] = $this->groupLedBy();
+        $leader = User::factory()->student()->create();
+        $team = $leader->currentTeam;
 
         $this->actingAs($leader)
             ->delete(route('teams.leave', $team))

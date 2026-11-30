@@ -2,14 +2,20 @@
 
 namespace App\Actions\Teams;
 
+use App\Enums\TeamRole;
 use App\Models\Conversation;
 use App\Models\Team;
+use App\Models\TeamRemovalVote;
 use App\Models\User;
+use App\Notifications\Teams\RemovalVoteStarted;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 
 /**
- * Record one member's agreement to remove another, and act on it once the
- * whole team agrees.
+ * Record one member's say on removing another, and act on it once the vote
+ * is decided.
  *
  * Removal is not one person's decision. A team is four people at most and they
  * are seeing a project through together, so somebody being put out of it is
@@ -20,49 +26,165 @@ use Illuminate\Support\Facades\DB;
  * member decides alone and nothing feels ceremonial. It only becomes a vote
  * when there is actually a group to disagree.
  *
- * The owner is exempt from being removed — a team with nobody able to rename
- * it, invite to it or answer for it is worse than one with a member somebody
- * wanted out. The owner leaves by handing the team over or deleting it.
+ * Because it takes everybody, a single "no" settles it the other way: the
+ * vote cannot pass any more, so reject() closes it and the member stays. Each
+ * member has one say per vote — a second approval, or a no after a yes, is
+ * refused rather than counted. There is still no separate proposal table: a
+ * vote is open while at least one current member has said yes.
+ *
+ * The leader can be voted out too (since 2026-11-30). The team then passes to
+ * the next member in join order (PassTeamLeadership) and carries on as it is.
+ *
+ * The other voters are told when a vote opens (RemovalVoteStarted, in the
+ * bell), and those same rows are rewritten with the result when it ends.
  */
 class VoteToRemoveMember
 {
-    public function __construct(private readonly GiveOwnTeam $giveOwnTeam) {}
+    public function __construct(
+        private readonly GiveOwnTeam $giveOwnTeam,
+        private readonly PassTeamLeadership $passTeamLeadership,
+    ) {}
 
     /**
-     * @return array{removed: bool, votes: int, needed: int}
+     * Vote yes to removing the target.
+     *
+     * @return array{removed: bool, votes: int, needed: int, newLeader: User|null}
      */
     public function handle(Team $team, User $target, User $voter): array
     {
-        return DB::transaction(function () use ($team, $target, $voter): array {
-            $team->removalVotes()->firstOrCreate([
+        $result = DB::transaction(function () use ($team, $target, $voter): array {
+            Team::query()->whereKey($team->id)->lockForUpdate()->first();
+
+            $electorate = $this->electorate($team, $target);
+            $this->ensureMayVote($electorate, $target, $voter);
+
+            $cast = $this->approvals($team, $target, $electorate);
+
+            if ($cast->contains($voter->id)) {
+                throw ValidationException::withMessages([
+                    'vote' => __('You have already voted on removing :name.', ['name' => $target->name]),
+                ]);
+            }
+
+            $team->removalVotes()->create([
                 'target_user_id' => $target->id,
                 'voter_id' => $voter->id,
             ]);
 
-            /*
-             * Counted from the members who are actually still here rather than
-             * from every vote ever cast: somebody who has since left the team
-             * should not carry a removal they can no longer be part of.
-             */
-            $electorate = $team->members()
-                ->where('users.id', '!=', $target->id)
-                ->pluck('users.id');
-
-            $votes = $team->removalVotes()
-                ->where('target_user_id', $target->id)
-                ->whereIn('voter_id', $electorate)
-                ->count();
-
+            $votes = $cast->count() + 1;
             $needed = $electorate->count();
+            $opened = $cast->isEmpty();
 
             if ($votes < $needed) {
-                return ['removed' => false, 'votes' => $votes, 'needed' => $needed];
+                return ['removed' => false, 'votes' => $votes, 'needed' => $needed, 'newLeader' => null, 'opened' => $opened, 'electorate' => $electorate];
             }
 
-            $this->remove($team, $target);
+            $newLeader = $this->remove($team, $target);
 
-            return ['removed' => true, 'votes' => $votes, 'needed' => $needed];
+            return ['removed' => true, 'votes' => $votes, 'needed' => $needed, 'newLeader' => $newLeader, 'opened' => $opened, 'electorate' => $electorate];
         });
+
+        /* After the commit, so nobody is told about a vote a rollback undid. */
+        if ($result['removed']) {
+            RemovalVoteStarted::conclude($team, $target, RemovalVoteStarted::PASSED, $voter, $result['newLeader']);
+        } elseif ($result['opened']) {
+            Notification::send(
+                User::query()->whereIn('id', $result['electorate']->reject(fn (int $id): bool => $id === $voter->id))->get(),
+                new RemovalVoteStarted($team, $target, $voter),
+            );
+        }
+
+        return [
+            'removed' => $result['removed'],
+            'votes' => $result['votes'],
+            'needed' => $result['needed'],
+            'newLeader' => $result['newLeader'],
+        ];
+    }
+
+    /**
+     * Vote no, which closes the vote: it needed everybody, so it cannot pass.
+     */
+    public function reject(Team $team, User $target, User $voter): void
+    {
+        DB::transaction(function () use ($team, $target, $voter): void {
+            Team::query()->whereKey($team->id)->lockForUpdate()->first();
+
+            $electorate = $this->electorate($team, $target);
+            $this->ensureMayVote($electorate, $target, $voter);
+
+            $cast = $this->approvals($team, $target, $electorate);
+
+            if ($cast->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'vote' => __('Nobody has asked to remove :name, so there is no vote to answer.', ['name' => $target->name]),
+                ]);
+            }
+
+            if ($cast->contains($voter->id)) {
+                throw ValidationException::withMessages([
+                    'vote' => __('You have already voted on removing :name.', ['name' => $target->name]),
+                ]);
+            }
+
+            $team->removalVotes()->where('target_user_id', $target->id)->delete();
+        });
+
+        RemovalVoteStarted::conclude($team, $target, RemovalVoteStarted::REJECTED, $voter);
+    }
+
+    /**
+     * The members who get a say: everybody on the team except the target.
+     *
+     * Counted from the members who are actually still here rather than from
+     * every vote ever cast: somebody who has since left the team should not
+     * carry a removal they can no longer be part of.
+     *
+     * @return Collection<int, int>
+     */
+    protected function electorate(Team $team, User $target): Collection
+    {
+        return $team->members()
+            ->where('users.id', '!=', $target->id)
+            ->pluck('users.id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values();
+    }
+
+    /**
+     * Who has said yes so far, among the members who still get a say.
+     *
+     * @param  Collection<int, int>  $electorate
+     * @return Collection<int, int>
+     */
+    protected function approvals(Team $team, User $target, Collection $electorate): Collection
+    {
+        return $team->removalVotes()
+            ->where('target_user_id', $target->id)
+            ->whereIn('voter_id', $electorate)
+            ->pluck('voter_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values();
+    }
+
+    /**
+     * Refuse anybody without a say: a stranger, and the target themselves.
+     *
+     * @param  Collection<int, int>  $electorate
+     */
+    protected function ensureMayVote(Collection $electorate, User $target, User $voter): void
+    {
+        if ($voter->is($target)) {
+            throw ValidationException::withMessages([
+                'vote' => __('You cannot vote on removing yourself. Leave the team instead.'),
+            ]);
+        }
+
+        if (! $electorate->contains($voter->id)) {
+            throw ValidationException::withMessages([
+                'vote' => __('Only the other members of this team vote on removing :name.', ['name' => $target->name]),
+            ]);
+        }
     }
 
     /**
@@ -71,10 +193,15 @@ class VoteToRemoveMember
      * Both directions: the votes to remove them, and the votes they cast about
      * somebody else. Leaving either behind would let a decision made by a
      * person who is no longer on the team settle a later one.
+     *
+     * @return User|null The new leader, when the member removed led the team.
      */
-    protected function remove(Team $team, User $target): void
+    protected function remove(Team $team, User $target): ?User
     {
         $wasCurrent = $target->isCurrentTeam($team);
+
+        /* Before the row goes: a leader voted out hands the team on, it is not left leaderless. */
+        $newLeader = $this->passTeamLeadership->handle($team, $target);
 
         $team->memberships()->where('user_id', $target->id)->delete();
 
@@ -100,5 +227,54 @@ class VoteToRemoveMember
         if ($wasCurrent || $target->teams()->doesntExist()) {
             $this->giveOwnTeam->handle($target);
         }
+
+        return $newLeader;
+    }
+
+    /**
+     * The open votes on a team, for the Team page.
+     *
+     * One row per member somebody has asked to remove, with how far the vote
+     * has got and what the viewer may still do about it.
+     *
+     * @return list<array{targetId: int, targetName: string, targetAvatarUrl: string|null, targetIsLeader: bool, openedBy: string|null, approvals: int, needed: int, approvedBy: list<string>, viewerHasVoted: bool, viewerIsTarget: bool, viewerCanVote: bool}>
+     */
+    public function openVotes(Team $team, User $viewer): array
+    {
+        $members = $team->members()->orderBy('team_members.id')->get()->keyBy('id');
+
+        /** @var Collection<int, Collection<int, TeamRemovalVote>> $byTarget */
+        $byTarget = $team->removalVotes()
+            ->whereIn('target_user_id', $members->keys())
+            ->whereIn('voter_id', $members->keys())
+            ->orderBy('id')
+            ->get()
+            ->groupBy('target_user_id');
+
+        return $members
+            ->filter(fn (User $member): bool => $byTarget->has($member->id))
+            ->map(function (User $target) use ($byTarget, $members, $viewer): array {
+                $votes = $byTarget->get($target->id)->reject(fn (TeamRemovalVote $vote): bool => $vote->voter_id === $target->id);
+                $approvedBy = $votes->map(fn (TeamRemovalVote $vote): string => $members->get($vote->voter_id)->name)->values();
+                $viewerHasVoted = $votes->contains('voter_id', $viewer->id);
+                $viewerIsTarget = $target->is($viewer);
+
+                return [
+                    'targetId' => $target->id,
+                    'targetName' => $target->name,
+                    'targetAvatarUrl' => $target->avatarUrl(),
+                    'targetIsLeader' => $target->getRelation('pivot')->role === TeamRole::Owner,
+                    'openedBy' => $approvedBy->first(),
+                    'approvals' => $votes->count(),
+                    'needed' => $members->count() - 1,
+                    'approvedBy' => $approvedBy->all(),
+                    'viewerHasVoted' => $viewerHasVoted,
+                    'viewerIsTarget' => $viewerIsTarget,
+                    'viewerCanVote' => ! $viewerIsTarget && ! $viewerHasVoted,
+                ];
+            })
+            ->filter(fn (array $vote): bool => $vote['approvals'] > 0)
+            ->values()
+            ->all();
     }
 }

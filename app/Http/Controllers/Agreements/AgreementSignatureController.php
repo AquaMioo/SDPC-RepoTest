@@ -35,7 +35,8 @@ class AgreementSignatureController extends Controller
             $agreement,
             $user,
             $party,
-            $request->string('signed_name')->toString(),
+            /* The account's registered name, never a name from the form. */
+            $user->name,
             $request->acknowledgements(),
             $request,
         );

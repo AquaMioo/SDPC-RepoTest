@@ -1,9 +1,10 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Eye, LogOut, Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
 import CreateTeamModal from '@/components/create-team-modal';
 import Heading from '@/components/heading';
 import LeaveTeamModal from '@/components/leave-team-modal';
+import UserAvatar from '@/components/sdpc/user-avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,7 +14,32 @@ import {
     TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { edit, index } from '@/routes/teams';
+import {
+    destroy as voteToRemove,
+    keep as voteToKeep,
+} from '@/routes/teams/members';
 import type { Team } from '@/types';
+
+/**
+ * An open vote to remove somebody from the student's team, built by
+ * App\Actions\Teams\VoteToRemoveMember::openVotes. Removal needs every other
+ * member's yes; one no closes the vote and the member stays.
+ */
+type RemovalVote = {
+    teamName: string;
+    teamSlug: string;
+    targetId: number;
+    targetName: string;
+    targetAvatarUrl: string | null;
+    targetIsLeader: boolean;
+    openedBy: string | null;
+    approvals: number;
+    needed: number;
+    approvedBy: string[];
+    viewerHasVoted: boolean;
+    viewerIsTarget: boolean;
+    viewerCanVote: boolean;
+};
 
 /** A student team the signed-in client is under contract with. */
 type CollaboratingTeam = {
@@ -43,6 +69,8 @@ type Props = {
     } | null;
     /** Teams on a client's build: nobody leaves until the client completes it. */
     buildingTeamIds?: number[];
+    /** Open votes to remove a member of the student's team. */
+    removalVotes?: RemovalVote[];
 };
 
 export default function TeamsIndex({
@@ -52,6 +80,7 @@ export default function TeamsIndex({
     collaboratingTeams = [],
     membership = null,
     buildingTeamIds = [],
+    removalVotes = [],
 }: Props) {
     /*
      * A client administers no team. Theirs is the business they registered
@@ -143,16 +172,47 @@ export default function TeamsIndex({
                     </div>
                 )}
 
+                {/*
+                 * Votes to remove a teammate, on the page itself rather than
+                 * only inside the team window, so every member finds them.
+                 * The bell's vote notification links to this anchor. A start
+                 * is "Vote to remove" beside a member in the team window.
+                 */}
+                {removalVotes.length > 0 && (
+                    <div
+                        id="team-votes"
+                        data-test="team-removal-votes"
+                        className="scroll-mt-24 space-y-3"
+                    >
+                        <Heading
+                            variant="small"
+                            title="Votes to remove a member"
+                            description="A member leaves once everyone else on the team agrees. One rejection closes the vote and they stay."
+                        />
+
+                        {removalVotes.map((vote) => (
+                            <RemovalVoteCard
+                                key={`${vote.teamSlug}-${vote.targetId}`}
+                                vote={vote}
+                            />
+                        ))}
+                    </div>
+                )}
+
                 <div className="space-y-3">
                     {teams.map((team) => {
                         /*
-                         * Anyone but the lead may leave. A student who leaves
-                         * the team they joined is given one of their own
-                         * again, so is_personal no longer decides this.
+                         * Anyone may leave, the lead included once somebody
+                         * else is on the team: it passes to the next member
+                         * in join order (PassTeamLeadership). A student who
+                         * leaves is given a team of their own again.
                          */
                         const isBuilding = buildingTeamIds.includes(team.id);
                         const canLeaveTeam =
-                            team.role !== 'owner' && !isBuilding;
+                            !isClient &&
+                            !isBuilding &&
+                            (team.role !== 'owner' ||
+                                (team.memberCount ?? 1) > 1);
 
                         /*
                          * Neither action belongs on a client's row: the team
@@ -193,7 +253,9 @@ export default function TeamsIndex({
                                         <span className="text-sm text-muted-foreground">
                                             {team.roleLabel}
                                             {isBuilding &&
-                                                team.role !== 'owner' &&
+                                                (team.role !== 'owner' ||
+                                                    (team.memberCount ?? 1) >
+                                                        1) &&
                                                 ' · On a project — you can leave once the client completes it'}
                                         </span>
                                     </div>
@@ -351,3 +413,84 @@ TeamsIndex.layout = {
         },
     ],
 };
+
+/**
+ * One open vote: who it is about, how far it has got, and the viewer's say.
+ */
+function RemovalVoteCard({ vote }: { vote: RemovalVote }) {
+    const [processing, setProcessing] = useState(false);
+
+    const cast = (approve: boolean) => {
+        const target = [vote.teamSlug, vote.targetId] as [string, number];
+
+        router.visit(approve ? voteToRemove(target) : voteToKeep(target), {
+            preserveScroll: true,
+            onStart: () => setProcessing(true),
+            onFinish: () => setProcessing(false),
+        });
+    };
+
+    return (
+        <div
+            data-test="removal-vote"
+            className="flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4"
+        >
+            <div className="flex min-w-0 items-center gap-3">
+                <UserAvatar
+                    name={vote.targetName}
+                    avatarUrl={vote.targetAvatarUrl}
+                    size={36}
+                />
+                <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium">
+                            Remove {vote.targetName} from {vote.teamName}?
+                        </span>
+                        {vote.targetIsLeader && (
+                            <Badge variant="secondary">Team lead</Badge>
+                        )}
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                        {vote.approvals} of {vote.needed}{' '}
+                        {vote.needed === 1 ? 'member agrees' : 'members agree'}
+                        {vote.openedBy ? ` · started by ${vote.openedBy}` : ''}
+                        {vote.targetIsLeader
+                            ? ' · if it passes, the next member to have joined leads the team'
+                            : ''}
+                    </p>
+                </div>
+            </div>
+
+            {vote.viewerIsTarget ? (
+                <span className="text-sm text-muted-foreground">
+                    Your teammates are voting on this.
+                </span>
+            ) : vote.viewerHasVoted ? (
+                <Badge variant="outline" data-test="removal-vote-cast">
+                    You voted to remove
+                </Badge>
+            ) : (
+                <div className="flex gap-2">
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={processing}
+                        data-test="removal-vote-reject"
+                        onClick={() => cast(false)}
+                    >
+                        Reject
+                    </Button>
+                    <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={processing}
+                        data-test="removal-vote-approve"
+                        onClick={() => cast(true)}
+                    >
+                        Approve removal
+                    </Button>
+                </div>
+            )}
+        </div>
+    );
+}

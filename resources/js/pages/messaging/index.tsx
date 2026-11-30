@@ -234,7 +234,8 @@ export default function Messages({
      * separate process someone has to start, and a chat that silently stops
      * updating when it is not running is worse than one that is briefly slow.
      */
-    usePoll(30000, { only: ['threads', 'active'] });
+    /* The header's chat badge rides along, so it stays right without Reverb too. */
+    usePoll(30000, { only: ['threads', 'active', 'unreadMessages'] });
 
     /*
      * Calls run in a window of their own (lib/call-window, pages/messaging/call),
@@ -1910,7 +1911,8 @@ function ThreadChannel({ conversationId }: { conversationId: number }) {
         channel,
         '.message.sent',
         () => {
-            router.reload({ only: ['threads', 'active'] });
+            /* Reading the open thread clears its lines from the header badge too. */
+            router.reload({ only: ['threads', 'active', 'unreadMessages'] });
         },
         [conversationId],
     );

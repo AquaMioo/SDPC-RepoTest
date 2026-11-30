@@ -4,6 +4,7 @@ namespace App\Concerns;
 
 use App\Models\User;
 use App\Rules\NotDisposableEmail;
+use App\Support\PersonName;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
 
@@ -39,7 +40,8 @@ trait ProfileValidationRules
      */
     protected function nameRules(): array
     {
-        return ['required', 'string', 'max:255'];
+        /* Letters, spaces, periods, apostrophes and hyphens; saved title-cased (PersonName). */
+        return ['required', 'string', 'max:255', PersonName::rule()];
     }
 
     /**

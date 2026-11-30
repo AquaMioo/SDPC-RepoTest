@@ -65,12 +65,30 @@ export default function DeleteUser({
                         <DialogTitle>
                             Are you sure you want to delete your account?
                         </DialogTitle>
-                        <DialogDescription>
-                            Once your account is deleted, all of its resources
-                            and data will also be permanently deleted.{' '}
-                            {hasPassword
-                                ? 'Please enter your password to confirm you would like to permanently delete your account.'
-                                : `Your account has no password, so we email a code to ${auth.user.email} to confirm it is you.`}
+                        <DialogDescription asChild>
+                            <div className="space-y-3">
+                                <p>Deleting your account is permanent.</p>
+                                <ul
+                                    className="list-disc space-y-1 pl-5"
+                                    data-test="delete-account-consequences"
+                                >
+                                    <li>
+                                        Your account and its profile information
+                                        will be deleted.
+                                    </li>
+                                    <li>
+                                        The records of any completed projects
+                                        linked to your account will also be
+                                        deleted.
+                                    </li>
+                                    <li>This action cannot be undone.</li>
+                                </ul>
+                                <p>
+                                    {hasPassword
+                                        ? 'Enter your password to confirm you want to permanently delete your account.'
+                                        : `Your account has no password, so we email a code to ${auth.user.email} to confirm it is you.`}
+                                </p>
+                            </div>
                         </DialogDescription>
 
                         {!hasPassword && (

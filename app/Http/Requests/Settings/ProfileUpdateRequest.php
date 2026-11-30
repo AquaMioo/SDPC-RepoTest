@@ -5,12 +5,24 @@ namespace App\Http\Requests\Settings;
 use App\Concerns\ProfileValidationRules;
 use App\Enums\UserRole;
 use App\Rules\SchoolEmailAddress;
+use App\Support\PersonName;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ProfileUpdateRequest extends FormRequest
 {
     use ProfileValidationRules;
+
+    /**
+     * Title-case the name before it is checked and saved, the way sign up
+     * saves it (PersonName): "JUAN DELA CRUZ" is stored as "Juan Dela Cruz".
+     */
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->input('name'))) {
+            $this->merge(['name' => PersonName::format($this->input('name'))]);
+        }
+    }
 
     /**
      * Get the validation rules that apply to the request.
@@ -63,6 +75,7 @@ class ProfileUpdateRequest extends FormRequest
         $imageLimit = round(config('uploads.max_image_kilobytes') / 1024);
 
         return [
+            'name.regex' => 'Your name may only contain letters, spaces, periods, apostrophes and hyphens.',
             'avatar.max' => "The profile picture may not be larger than {$imageLimit} MB.",
             'avatar.image' => 'The profile picture must be an image.',
             'avatar.uploaded' => "The profile picture is too large for the server to accept. This machine allows uploads up to {$phpLimit}.",

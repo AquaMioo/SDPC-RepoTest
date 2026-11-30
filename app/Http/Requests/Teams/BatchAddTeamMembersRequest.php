@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Rules\NotDisposableEmail;
 use App\Rules\SchoolEmailAddress;
 use App\Rules\UnclaimedTeamRole;
+use App\Support\PersonName;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -48,8 +49,8 @@ class BatchAddTeamMembersRequest extends FormRequest
 
         return [
             'members' => ['required', 'array', 'min:1', 'max:'.min(self::MAX_ROWS, $team->remainingSeats())],
-            'members.*.first_name' => ['required', 'string', 'max:255'],
-            'members.*.last_name' => ['required', 'string', 'max:255'],
+            'members.*.first_name' => ['required', 'string', 'max:255', PersonName::rule()],
+            'members.*.last_name' => ['required', 'string', 'max:255', PersonName::rule()],
             'members.*.email' => ['required', 'string', 'email', 'max:255', new SchoolEmailAddress, new NotDisposableEmail, 'distinct:ignore_case'],
             'members.*.role' => [
                 'nullable',
@@ -140,6 +141,8 @@ class BatchAddTeamMembersRequest extends FormRequest
             'members.required' => __('Add at least one teammate.'),
             'members.*.first_name.required' => __('Enter their first name.'),
             'members.*.last_name.required' => __('Enter their last name.'),
+            'members.*.first_name.regex' => __('A first name may only contain letters, spaces, periods, apostrophes and hyphens.'),
+            'members.*.last_name.regex' => __('A last name may only contain letters, spaces, periods, apostrophes and hyphens.'),
             'members.*.email.required' => __('Enter their school email.'),
             'members.*.email.email' => __('Enter a valid email address.'),
             'members.*.email.distinct' => __('This address is already in another row.'),

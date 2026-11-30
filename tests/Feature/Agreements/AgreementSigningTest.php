@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Notifications\Agreements\AgreementSigned;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
 /**
@@ -99,9 +100,51 @@ class AgreementSigningTest extends TestCase
         $signature = $agreement->signatures()->firstOrFail();
 
         $this->assertSame($student->id, $signature->user_id);
-        $this->assertSame('Jeremie Caasi', $signature->signed_name);
+        /*
+         * Since 2026-11-30 the signature is the account's registered name; the
+         * name posted with the form ("Jeremie Caasi") is ignored, so nobody
+         * can sign as somebody else (AgreementSignatureController).
+         */
+        $this->assertSame($student->name, $signature->signed_name);
+        $this->assertNotSame('Jeremie Caasi', $signature->signed_name);
         $this->assertSame(AgreementParty::Student, $signature->party);
         $this->assertNotNull($signature->signed_at);
+    }
+
+    /*
+     * The MoA is signed with each party's registered account name (CA1 the
+     * client, CA2 the student). A different name posted from the browser —
+     * somebody else's — is ignored, and the printed signature lines read the
+     * same account names as the saved records.
+     */
+    public function test_both_parties_sign_with_their_account_names_whatever_is_posted(): void
+    {
+        [$owner, $student, $agreement] = $this->pricedAgreement();
+
+        $this->actingAs($owner)
+            ->post($this->signUrl($owner, $agreement), $this->signature($student->name))
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($student)
+            ->post($this->signUrl($student, $agreement), [
+                /* No name at all is fine: the server never needed one. */
+                'acknowledgements' => array_keys(config('agreements.acknowledgements')),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame($owner->name, $agreement->signatures()->where('party', AgreementParty::Client->value)->sole()->signed_name);
+        $this->assertSame($student->name, $agreement->signatures()->where('party', AgreementParty::Student->value)->sole()->signed_name);
+
+        $this->actingAs($owner)
+            ->get(route('agreements.show', ['current_team' => $owner->currentTeam, 'agreement' => $agreement]))
+            ->assertOk()
+            ->assertInertia(function (AssertableInertia $page) use ($owner, $student): void {
+                $moa = $page->toArray()['props']['agreement']['moa'] ?? null;
+
+                $this->assertNotNull($moa, 'A new agreement is drawn as the SDPC memorandum.');
+                $this->assertSame($owner->name, $moa['signatories']['client']['printName']);
+                $this->assertSame($student->name, $moa['signatories']['student']['printName']);
+            });
     }
 
     public function test_nobody_signs_twice(): void

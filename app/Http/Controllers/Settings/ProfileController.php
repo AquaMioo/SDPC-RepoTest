@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Actions\Admin\DeleteUserAccount;
 use App\Actions\Auth\LinkGoogleAccount;
 use App\Actions\Profile\StoreProfilePicture;
 use App\Enums\AppealStatus;
@@ -142,13 +143,20 @@ class ProfileController extends Controller
 
     /**
      * Delete the user's profile.
+     *
+     * Only a contract still running holds an account here (hasOngoingContract);
+     * finished projects do not. DeleteUserAccount does the deleting — the same
+     * action the administrator uses — so a team the account leads is handed
+     * to the next member, and a team only it is on goes with it (a client's
+     * business takes its postings and their completed records along), rather
+     * than being left behind without anybody in it.
      */
-    public function destroy(ProfileDeleteRequest $request, OneTimePasswordService $passwords): RedirectResponse
+    public function destroy(ProfileDeleteRequest $request, OneTimePasswordService $passwords, DeleteUserAccount $deleteUserAccount): RedirectResponse
     {
         $user = $request->user();
 
         /* Shown under whichever field the dialog is asking for. */
-        if ($user->hasContract()) {
+        if ($user->hasOngoingContract()) {
             throw ValidationException::withMessages([
                 $user->password === null ? 'code' : 'password' => $user->hasRole(UserRole::Client)
                     ? __('Your account cannot be deleted while it has an existing contract with a student.')
@@ -167,7 +175,7 @@ class ProfileController extends Controller
 
         Auth::logout();
 
-        $user->delete();
+        $deleteUserAccount->handle($user);
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

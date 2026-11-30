@@ -10,9 +10,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * An account that is a party to a contract between a client and a student
- * cannot be deleted, by its owner or by an administrator. Deleting it would
- * hard-delete the contract with it.
+ * An account that is a party to a contract still running between a client and
+ * a student cannot be deleted by its owner; an administrator is held by any
+ * contract (User::hasContract). Deleting it would hard-delete the contract
+ * with it. A completed one no longer holds the owner (since 2026-11-30).
  */
 class AccountDeletionContractGuardTest extends TestCase
 {
@@ -60,10 +61,16 @@ class AccountDeletionContractGuardTest extends TestCase
         $this->assertNotNull($colleague->fresh());
     }
 
-    public function test_a_completed_contract_still_counts(): void
+    /*
+     * Reversed 2026-11-30: a completed contract no longer holds an account.
+     * Anybody who had ever finished a project was told an existing project
+     * still had to be completed and could never leave. The completed record
+     * is deleted with the account, which the confirmation dialog says first.
+     */
+    public function test_a_completed_contract_no_longer_blocks_deletion(): void
     {
         $student = User::factory()->student()->create();
-        Agreement::factory()->create([
+        $completed = Agreement::factory()->create([
             'student_id' => $student->id,
             'status' => AgreementStatus::Completed,
             'completed_at' => now(),
@@ -71,9 +78,11 @@ class AccountDeletionContractGuardTest extends TestCase
 
         $this->actingAs($student)
             ->delete(route('profile.destroy'), ['password' => 'password'])
-            ->assertSessionHasErrors('password');
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('home'));
 
-        $this->assertNotNull($student->fresh());
+        $this->assertNull($student->fresh());
+        $this->assertNull($completed->fresh());
     }
 
     public function test_a_passwordless_account_hears_it_under_the_code_field(): void

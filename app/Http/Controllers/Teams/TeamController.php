@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Teams;
 use App\Actions\Teams\CollaboratingTeams;
 use App\Actions\Teams\CreateTeam;
 use App\Actions\Teams\GiveOwnTeam;
+use App\Actions\Teams\PassTeamLeadership;
+use App\Actions\Teams\VoteToRemoveMember;
 use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
 use App\Http\Controllers\Controller;
@@ -14,6 +16,7 @@ use App\Models\Conversation;
 use App\Models\Membership;
 use App\Models\Team;
 use App\Models\User;
+use App\Notifications\Teams\RemovalVoteStarted;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -67,6 +70,14 @@ class TeamController extends Controller
                 : 'You can be on one team at a time. If you join another team, it replaces yours, as long as nobody else has joined yours yet.',
             'membership' => $user->isStudent() ? $this->membership($user) : null,
             /*
+             * Votes to remove somebody, open on the student's team — shown on
+             * the Team page itself so every member finds them and can say yes
+             * or no there (the bell's vote notification links here).
+             */
+            'removalVotes' => $user->isStudent() && $user->currentTeam !== null
+                ? $this->removalVotes($user, $user->currentTeam)
+                : [],
+            /*
              * Teams on a client's build. Nobody leaves one of those until the
              * client completes the project (TeamPolicy::leave), so the page
              * says so instead of offering a button the server refuses.
@@ -78,6 +89,19 @@ class TeamController extends Controller
                 ? $collaborating->handle($user)
                 : [],
         ];
+    }
+
+    /**
+     * The open removal votes on the student's team, with the team they are on.
+     *
+     * @return list<array<string, mixed>>
+     */
+    protected function removalVotes(User $user, Team $team): array
+    {
+        return array_map(
+            fn (array $vote): array => [...$vote, 'teamName' => $team->name, 'teamSlug' => $team->slug],
+            app(VoteToRemoveMember::class)->openVotes($team, $user),
+        );
     }
 
     /**
@@ -241,12 +265,15 @@ class TeamController extends Controller
     /**
      * Leave the specified team.
      */
-    public function leave(Request $request, Team $team, GiveOwnTeam $giveOwnTeam): RedirectResponse
+    public function leave(Request $request, Team $team, GiveOwnTeam $giveOwnTeam, PassTeamLeadership $passTeamLeadership): RedirectResponse
     {
         Gate::authorize('leave', $team);
 
         $user = $request->user();
         $wasCurrent = $user->isCurrentTeam($team);
+
+        /* A leader going hands the team to the next member first; the team stays as it is. */
+        $successor = $passTeamLeadership->handle($team, $user);
 
         $team->memberships()
             ->where('user_id', $user->id)
@@ -256,6 +283,20 @@ class TeamController extends Controller
         Conversation::releaseFromTeam($user, $team);
 
         /*
+         * Votes about them, and votes they cast, leave with them — the same as
+         * when somebody is voted out (VoteToRemoveMember::remove). Grouped, so
+         * the orWhere stays inside this team.
+         */
+        $team->removalVotes()
+            ->where(fn ($votes) => $votes
+                ->where('target_user_id', $user->id)
+                ->orWhere('voter_id', $user->id))
+            ->delete();
+
+        /* A vote about them ends with them; the bell rows say so. */
+        RemovalVoteStarted::conclude($team, $user, RemovalVoteStarted::LEFT);
+
+        /*
          * Joining replaced the student's own team, so leaving the one they
          * joined hands them a fresh one — a student is always on exactly one.
          */
@@ -263,7 +304,9 @@ class TeamController extends Controller
             $giveOwnTeam->handle($user);
         }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('You left the team ":name"', ['name' => $team->name])]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => $successor === null
+            ? __('You left the team ":name"', ['name' => $team->name])
+            : __('You left the team ":name". :successor leads it now.', ['name' => $team->name, 'successor' => $successor->name])]);
 
         return to_route('teams.index');
     }
