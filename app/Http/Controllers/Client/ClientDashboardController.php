@@ -143,7 +143,7 @@ class ClientDashboardController extends Controller
     {
         return $this->applications($team)
             ->withStatus(ApplicationStatus::Accepted)
-            ->whereHas('project', fn (Builder $query) => $query->whereIn('status', ProjectStatus::active()))
+            ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->whereIn('status', ProjectStatus::active()))
             ->with(['student.studentProfile', 'project'])
             ->get()
             ->flatMap(function (Application $application): array {
@@ -310,6 +310,6 @@ class ClientDashboardController extends Controller
     protected function applications(Team $team)
     {
         return Application::query()
-            ->whereHas('project', fn ($query) => $query->where('team_id', $team->id));
+            ->whereHas('project', fn ($query) => $query->withoutTrashed()->where('team_id', $team->id));
     }
 }

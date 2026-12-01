@@ -423,7 +423,7 @@ class RecruitController extends Controller
 
         return Application::query()
             ->whereIn('user_id', $profiles->pluck('user_id'))
-            ->whereHas('project', fn (Builder $query) => $query->where('team_id', $team->id))
+            ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->where('team_id', $team->id))
             /* Ascending, so the newest row is the one left standing per student. */
             ->orderBy('id')
             ->pluck('project_id', 'user_id');

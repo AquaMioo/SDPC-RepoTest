@@ -107,7 +107,7 @@ class StudentTier
         return Application::query()
             ->where('status', ApplicationStatus::Accepted)
             ->whereIn('user_id', self::teamSide($student))
-            ->whereHas('project', fn (Builder $query) => $query->unfinished())
+            ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->unfinished())
             ->distinct()
             ->count('project_id');
     }

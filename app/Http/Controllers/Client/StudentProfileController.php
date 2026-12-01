@@ -33,7 +33,7 @@ class StudentProfileController extends Controller
         $profile->load(['school', 'course', 'skills', 'portfolioItems.skills']);
 
         $links = $user->applications()
-            ->whereHas('project', fn ($query) => $query->where('team_id', $request->user()->current_team_id))
+            ->whereHas('project', fn ($query) => $query->withoutTrashed()->where('team_id', $request->user()->current_team_id))
             ->with('project:id,slug,title')
             ->get();
 

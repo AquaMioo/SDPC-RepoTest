@@ -131,11 +131,19 @@ class HomeController extends Controller
 
             /*
              * Counted as businesses, not user accounts: a client is a team, so
-             * two staff from the same shop are one local client. The whereHas
-             * matters — Team soft deletes, so a closed business leaves its
-             * profile row behind and would otherwise be counted forever.
+             * two staff from the same shop are one local client. Only a
+             * business with an approved client account on it counts: Team
+             * soft deletes, so a closed business leaves its profile row
+             * behind, and a business whose account was deleted, is still
+             * pending, or was deactivated is not a client on the platform.
+             * Counting every profile row showed 23 on the demo while 4 clients
+             * were approved (2026-12-02).
              */
-            'clients' => ClientProfile::query()->whereHas('team')->count(),
+            'clients' => ClientProfile::query()
+                ->whereHas('team.members', fn ($member) => $member
+                    ->where('users.role', UserRole::Client)
+                    ->where('users.status', UserStatus::Approved))
+                ->count(),
 
             'studentRating' => $this->studentRating(),
         ];

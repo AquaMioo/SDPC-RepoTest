@@ -498,7 +498,7 @@ class User extends Authenticatable implements PasskeyUser
     {
         return $this->applications()
             ->where('status', ApplicationStatus::Accepted)
-            ->whereHas('project', fn (Builder $query) => $query->unfinished())
+            ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->unfinished())
             ->exists();
     }
 
@@ -606,7 +606,7 @@ class User extends Authenticatable implements PasskeyUser
         return Application::query()
             ->select('user_id')
             ->where('status', ApplicationStatus::Accepted)
-            ->whereHas('project', fn (Builder $query) => $query->unfinished());
+            ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->unfinished());
     }
 
     /**

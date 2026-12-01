@@ -59,7 +59,13 @@ class Conversation extends Model
      */
     public function project(): BelongsTo
     {
-        return $this->belongsTo(Project::class);
+        /*
+         * Deleted postings included: a posting is soft-deleted (by its client,
+         * or removed by an administrator) while this row still points at it,
+         * and every screen that read its title answered 500 (demo, 2026-11-07).
+         * A query that means "a live posting" says ->withoutTrashed() itself.
+         */
+        return $this->belongsTo(Project::class)->withTrashed();
     }
 
     /**
@@ -523,8 +529,10 @@ class Conversation extends Model
                     ->where('users.id', $user->id))
                 ->whereHas('studentTeam.members', fn (Builder $member) => $member
                     ->where('users.id', $user->id)))
-            ->orWhereHas('project.team.members', fn (Builder $member) => $member
-                ->where('users.id', $user->id)));
+            ->orWhereHas('project', fn (Builder $project) => $project
+                ->withoutTrashed()
+                ->whereHas('team.members', fn (Builder $member) => $member
+                    ->where('users.id', $user->id))));
     }
 
     /**

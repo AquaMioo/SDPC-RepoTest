@@ -46,7 +46,7 @@ class SeatTeammatesInProjectChat
         $builds = Application::query()
             ->where('user_id', $holder->id)
             ->where('status', ApplicationStatus::Accepted)
-            ->whereHas('project', fn (Builder $query) => $query->unfinished())
+            ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->unfinished())
             ->pluck('project_id');
 
         if ($builds->isEmpty()) {

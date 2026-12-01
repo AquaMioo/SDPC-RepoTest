@@ -113,6 +113,25 @@ class HomePageTest extends TestCase
         );
     }
 
+    public function test_only_businesses_with_an_approved_client_count(): void
+    {
+        $this->business('Approved Shop');
+        $this->business('Waiting Shop', UserStatus::Pending);
+        $this->business('Deactivated Shop', UserStatus::Deactivated);
+
+        /* A profile whose account is gone: nobody is on its team any more. */
+        ClientProfile::create([
+            'team_id' => Team::factory()->create(['name' => 'Ownerless'])->id,
+            'business_name' => 'Ownerless',
+            'verification_status' => VerificationStatus::Verified,
+            'verified_at' => now(),
+        ]);
+
+        $this->get(route('home'))->assertInertia(
+            fn (AssertableInertia $page) => $page->where('stats.clients', 1)
+        );
+    }
+
     public function test_a_closed_business_stops_being_counted(): void
     {
         $this->business('Still Trading');
@@ -283,9 +302,13 @@ class HomePageTest extends TestCase
     /**
      * Create a verified business with a profile to attribute quotes to.
      */
-    private function business(string $name = 'Northwind Trading'): Team
+    /**
+     * A business with its client account, approved unless told otherwise.
+     */
+    private function business(string $name = 'Northwind Trading', UserStatus $status = UserStatus::Approved): Team
     {
         $team = Team::factory()->create(['name' => $name]);
+        $team->members()->attach(User::factory()->client()->create(['status' => $status]), ['role' => 'owner']);
 
         ClientProfile::create([
             'team_id' => $team->id,
