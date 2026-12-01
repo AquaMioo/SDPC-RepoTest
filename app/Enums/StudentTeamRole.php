@@ -34,6 +34,23 @@ enum StudentTeamRole: string
     }
 
     /**
+     * Who takes over as the team's representative first: 1 is the highest.
+     *
+     * The order the spec of 2026-12-02 set for replacing a representative —
+     * Project Manager, Programmer, Quality Assurance Specialist, System
+     * Analyst. See App\Actions\Teams\ChooseTeamRepresentative.
+     */
+    public function representativeRank(): int
+    {
+        return match ($this) {
+            self::ProjectManager => 1,
+            self::Programmer => 2,
+            self::QualityAssuranceSpecialist => 3,
+            self::SystemAnalyst => 4,
+        };
+    }
+
+    /**
      * The roles the Project Manager hands out; Project Manager itself only moves by transfer.
      *
      * @return list<self>

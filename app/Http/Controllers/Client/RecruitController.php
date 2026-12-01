@@ -100,6 +100,21 @@ class RecruitController extends Controller
                 'slug' => $project->slug,
                 'title' => $project->title,
             ],
+            /*
+             * Match my project's dropdown: this business's own Open/Active
+             * projects, read from the database. Picking one ranks students
+             * against everything saved on it (ScopeProfile::fromProject).
+             */
+            'matchableProjects' => $this->matchableProjects($request)
+                ->orderBy('title')
+                ->get(['slug', 'title', 'status'])
+                ->map(fn (Project $matchable): array => [
+                    'slug' => $matchable->slug,
+                    'title' => $matchable->title,
+                    'statusLabel' => $matchable->status->label(),
+                ])
+                ->values()
+                ->all(),
             /* True only when something was actually scored on this request. */
             'matchingEnabled' => Inertia::defer(fn () => $resolveList()['matchingEnabled'], 'ranking'),
             'scopeSkills' => $this->scopeSkills($project, $scopeText),
@@ -252,6 +267,12 @@ class RecruitController extends Controller
 
     /**
      * Resolve the posting the recruiter is filtering against, if any.
+     *
+     * Only one of the business's own Open/Active projects (Project::active:
+     * open or in progress) — the same list the Match my project dropdown
+     * offers (matchableProjects). A slug of another business's project, or
+     * of an archived, completed, draft or closed one, matches nothing, so the
+     * page falls back to the unranked list rather than matching against it.
      */
     protected function contextProject(Request $request): ?Project
     {
@@ -259,10 +280,21 @@ class RecruitController extends Controller
             return null;
         }
 
-        return Project::query()
-            ->forTeam($request->user()->currentTeam)
+        return $this->matchableProjects($request)
             ->where('slug', $request->query('project'))
             ->first();
+    }
+
+    /**
+     * The business's projects a client may match students against.
+     *
+     * @return Builder<Project>
+     */
+    protected function matchableProjects(Request $request): Builder
+    {
+        return Project::query()
+            ->forTeam($request->user()->currentTeam)
+            ->active();
     }
 
     /**

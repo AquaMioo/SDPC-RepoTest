@@ -139,6 +139,12 @@ export type Agreement = {
         name: string;
         signatoryName: string | null;
     };
+    /**
+     * Who represents the team now, when the client approved a replacement
+     * after the MoA was signed; `student` stays the original signer. Null
+     * while the signer still represents the team.
+     */
+    currentRepresentative: { name: string } | null;
 
     scopeSummary: string | null;
     deliverables: string[];

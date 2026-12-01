@@ -142,7 +142,15 @@ class ConversationController extends Controller
             ->with(['project.team.clientProfile', 'student', 'latestMessage', 'members'])
             ->orderByDesc('last_message_at')
             ->orderByDesc('id')
-            ->get();
+            ->get()
+            /*
+             * A completed project's thread is archived: still listed for its
+             * history, but below every active conversation, so it is never
+             * the one the inbox opens on (spec 2026-12-02). A stable sort, so
+             * each group keeps its newest-first order.
+             */
+            ->sortBy(fn (Conversation $thread): int => $thread->isArchived() ? 1 : 0)
+            ->values();
 
         $active = $conversation ?? $threads->first();
 
@@ -236,6 +244,7 @@ class ConversationController extends Controller
                 'at' => $thread->last_message_at?->diffForHumans(short: true),
                 'isUnread' => $thread->isUnreadFor($user),
                 'isActive' => $active !== null && $thread->id === $active->id,
+                'isArchived' => $thread->isArchived(),
             ])->values()->all(),
 
             'active' => $active === null ? null : [
@@ -260,6 +269,8 @@ class ConversationController extends Controller
                  * call buttons for this line while it is set.
                  */
                 'chatLock' => $active->chatLockReason($user),
+                /* Its project was completed: the thread is history now (Conversation::isArchived). */
+                'isArchived' => $active->isArchived(),
                 /*
                  * Messages this viewer removed for themselves are not sent at
                  * all, rather than sent and hidden in the browser: the body is

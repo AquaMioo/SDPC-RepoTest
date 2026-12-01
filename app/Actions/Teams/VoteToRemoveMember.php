@@ -8,10 +8,13 @@ use App\Models\Team;
 use App\Models\TeamRemovalVote;
 use App\Models\User;
 use App\Notifications\Teams\RemovalVoteStarted;
+use App\Notifications\Teams\RemovedFromTeam;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * Record one member's say on removing another, and act on it once the vote
@@ -57,6 +60,7 @@ class VoteToRemoveMember
 
             $electorate = $this->electorate($team, $target);
             $this->ensureMayVote($electorate, $target, $voter);
+            $this->ensureNotBuilding($team);
 
             $cast = $this->approvals($team, $target, $electorate);
 
@@ -87,6 +91,7 @@ class VoteToRemoveMember
         /* After the commit, so nobody is told about a vote a rollback undid. */
         if ($result['removed']) {
             RemovalVoteStarted::conclude($team, $target, RemovalVoteStarted::PASSED, $voter, $result['newLeader']);
+            $this->tellRemovedMember($team, $target);
         } elseif ($result['opened']) {
             Notification::send(
                 User::query()->whereIn('id', $result['electorate']->reject(fn (int $id): bool => $id === $voter->id))->get(),
@@ -185,6 +190,54 @@ class VoteToRemoveMember
                 'vote' => __('Only the other members of this team vote on removing :name.', ['name' => $target->name]),
             ]);
         }
+    }
+
+    /**
+     * Tell the member who was voted off, in the bell and on any page they have open.
+     *
+     * The bell row is also what EnsureTeamMembership reads to turn a visit to
+     * the old team into the Team page with this message, instead of a 403.
+     * The live pop-up is a courtesy: a broadcaster that is down is logged,
+     * never allowed to fail a removal that has already happened.
+     */
+    protected function tellRemovedMember(Team $team, User $target): void
+    {
+        try {
+            $target->notify(new RemovedFromTeam($team));
+        } catch (Throwable $exception) {
+            Log::warning('A member was removed from a team but could not be told live.', [
+                'team_id' => $team->id,
+                'user_id' => $target->id,
+                'reason' => $exception->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Refuse removing anybody while the team has an ongoing project.
+     *
+     * Since 2026-12-02 nobody is put off a team that is building for a
+     * client (Team::isBuilding) — not by the leader, not by a vote — because
+     * the client is relying on the team the contract was signed with. A
+     * representative who is no longer available is replaced through an appeal
+     * to the client instead (FileRepresentativeAppeal). A "no" still closes a
+     * vote opened before the build, since that changes nobody's membership.
+     */
+    protected function ensureNotBuilding(Team $team): void
+    {
+        if ($team->isBuilding()) {
+            throw ValidationException::withMessages([
+                'vote' => self::ongoingProjectMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * What a member is told when the team's ongoing project stops a removal.
+     */
+    public static function ongoingProjectMessage(): string
+    {
+        return __('Your team has an ongoing project, so nobody can be removed from it until the client completes the project. If your representative is unavailable, appeal to the client to replace them from the Team page.');
     }
 
     /**

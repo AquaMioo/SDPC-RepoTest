@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { Btn } from '@/components/sdpc/btn';
-import { Input, Textarea } from '@/components/sdpc/input';
+import { Input, Select, Textarea } from '@/components/sdpc/input';
 import {
     Dialog,
     DialogContent,
@@ -11,7 +11,19 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 
-export type Brief = { title: string; description: string };
+export type Brief = {
+    title: string;
+    description: string;
+    /** The slug of one of the client's own projects to match against, instead of a written brief. */
+    project?: string | null;
+};
+
+/** One of the client's Open/Active projects, offered by Match my project. */
+export type MatchableProject = {
+    slug: string;
+    title: string;
+    statusLabel: string;
+};
 
 type Props = {
     open: boolean;
@@ -26,6 +38,12 @@ type Props = {
     /** What is currently being ranked against, so reopening is not a blank slate. */
     value: Brief;
     onConfirm: (brief: Brief) => void;
+    /**
+     * Recruit only: the client's own Open/Active projects (RecruitController
+     * matchableProjects). Picked from a dropdown in the title's place, they
+     * rank students against the project's saved details.
+     */
+    projects?: MatchableProject[];
 };
 
 /**
@@ -56,6 +74,7 @@ export default function BriefDialog({
     bodyPlaceholder,
     value,
     onConfirm,
+    projects,
 }: Props) {
     const [draft, setDraft] = useState<Brief>(value);
     const [wasOpen, setWasOpen] = useState(open);
@@ -77,11 +96,20 @@ export default function BriefDialog({
         }
     }
 
+    /* A saved project picked from the dropdown stands in for a written brief. */
+    const pickedProject =
+        projects?.find((project) => project.slug === draft.project) ?? null;
+
     const submit = () => {
-        onConfirm({
-            title: draft.title.trim(),
-            description: draft.description.trim(),
-        });
+        onConfirm(
+            pickedProject
+                ? { title: '', description: '', project: pickedProject.slug }
+                : {
+                      title: draft.title.trim(),
+                      description: draft.description.trim(),
+                      project: null,
+                  },
+        );
         onOpenChange(false);
     };
 
@@ -95,54 +123,98 @@ export default function BriefDialog({
 
                 <div className="flex flex-col gap-4">
                     <div className="flex flex-col gap-1.5">
-                        <label htmlFor="brief-title" className="text-[13px]">
-                            {titleLabel}
-                        </label>
-                        <Input
-                            id="brief-title"
-                            value={draft.title}
-                            placeholder={titlePlaceholder}
-                            onChange={(event) =>
-                                setDraft((current) => ({
-                                    ...current,
-                                    title: event.target.value,
-                                }))
-                            }
-                            /*
-                             * Enter confirms from the single-line field, the
-                             * way it would in any search box. The textarea
-                             * below deliberately does not — a description
-                             * wants paragraphs.
-                             */
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                    event.preventDefault();
-                                    submit();
-                                }
-                            }}
-                        />
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
                         <label
-                            htmlFor="brief-description"
+                            htmlFor={projects ? 'brief-project' : 'brief-title'}
                             className="text-[13px]"
                         >
-                            {bodyLabel}
+                            {titleLabel}
                         </label>
-                        <Textarea
-                            id="brief-description"
-                            rows={5}
-                            value={draft.description}
-                            placeholder={bodyPlaceholder}
-                            onChange={(event) =>
-                                setDraft((current) => ({
-                                    ...current,
-                                    description: event.target.value,
-                                }))
-                            }
-                        />
+                        {/* The client's own Open/Active projects, in the same
+                            place the title is written. Picking one matches
+                            against what is saved on it, so the two text boxes
+                            step aside. */}
+                        {projects && (
+                            <Select
+                                id="brief-project"
+                                data-test="match-project-select"
+                                value={draft.project ?? ''}
+                                onChange={(event) =>
+                                    setDraft((current) => ({
+                                        ...current,
+                                        project: event.target.value || null,
+                                    }))
+                                }
+                            >
+                                <option value="">
+                                    {projects.length > 0
+                                        ? 'Describe a project below, or pick one of yours'
+                                        : 'You have no open or active projects yet'}
+                                </option>
+                                {projects.map((project) => (
+                                    <option
+                                        key={project.slug}
+                                        value={project.slug}
+                                    >
+                                        {project.title} ({project.statusLabel})
+                                    </option>
+                                ))}
+                            </Select>
+                        )}
+                        {pickedProject ? (
+                            <p className="m-0 text-[12.5px] text-muted-foreground">
+                                Students are matched against everything saved on
+                                this project: its description, category,
+                                objectives and preferences.
+                            </p>
+                        ) : (
+                            <Input
+                                id="brief-title"
+                                value={draft.title}
+                                placeholder={titlePlaceholder}
+                                onChange={(event) =>
+                                    setDraft((current) => ({
+                                        ...current,
+                                        title: event.target.value,
+                                    }))
+                                }
+                                /*
+                                 * Enter confirms from the single-line field, the
+                                 * way it would in any search box. The textarea
+                                 * below deliberately does not — a description
+                                 * wants paragraphs.
+                                 */
+                                onKeyDown={(event) => {
+                                    if (event.key === 'Enter') {
+                                        event.preventDefault();
+                                        submit();
+                                    }
+                                }}
+                            />
+                        )}
                     </div>
+
+                    {!pickedProject && (
+                        <div className="flex flex-col gap-1.5">
+                            <label
+                                htmlFor="brief-description"
+                                className="text-[13px]"
+                            >
+                                {bodyLabel}
+                            </label>
+                            <Textarea
+                                id="brief-description"
+                                rows={5}
+                                value={draft.description}
+                                placeholder={bodyPlaceholder}
+                                onChange={(event) =>
+                                    setDraft((current) => ({
+                                        ...current,
+                                        description: event.target.value,
+                                    }))
+                                }
+                            />
+                        </div>
+                    )}
                 </div>
 
                 {/* A direct child of the dialog, so gap-4 already spaces it —

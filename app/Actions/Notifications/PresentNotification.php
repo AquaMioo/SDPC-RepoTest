@@ -6,7 +6,9 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Agreements\ContractRequestUpdated;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Throwable;
 
 /**
  * Turns a stored notification row into something a person can read.
@@ -440,6 +442,54 @@ class PresentNotification
                 __('A video call about :project.', ['project' => $project ?? __('your project')]),
                 $this->conversationUrl($data, $team),
             ],
+            'team.removed' => [
+                __('You have been removed from :team', ['team' => $this->text($data, 'team_name') ?? __('your team')]),
+                __('You are no longer a member of this team.'),
+                route('teams.index'),
+            ],
+            'team.representative_appeal' => [
+                __(':member asked to replace :representative as :team\'s representative', [
+                    'member' => $this->text($data, 'sender_name') ?? __('A student'),
+                    'representative' => $this->text($data, 'representative_name') ?? __('the representative'),
+                    'team' => $this->text($data, 'team_name') ?? __('the team'),
+                ]),
+                __('On :project. Review the appeal on your Team page and approve or reject it.', [
+                    'project' => $project ?? __('your project'),
+                ]),
+                route('teams.index').'#representative-appeals',
+            ],
+            'team.representative_appeal_decided' => $this->text($data, 'outcome') === 'granted'
+                ? [
+                    __(':business approved replacing :representative on :project', [
+                        'business' => $this->text($data, 'business_name') ?? __('The client'),
+                        'representative' => $this->text($data, 'representative_name') ?? __('the representative'),
+                        'project' => $project ?? __('your project'),
+                    ]),
+                    $this->text($data, 'scenario') === 'after_signing'
+                        ? __(':new represents the team now. The signed MoA keeps its original signature; :new handles future addenda and extensions.', [
+                            'new' => $this->text($data, 'new_representative_name') ?? __('A teammate'),
+                        ])
+                        : __(':new represents the team now, and the MoA names them as the student representative.', [
+                            'new' => $this->text($data, 'new_representative_name') ?? __('A teammate'),
+                        ]),
+                    route('teams.index').'#representative-appeals',
+                ]
+                : [
+                    __(':business rejected the appeal to replace :representative', [
+                        'business' => $this->text($data, 'business_name') ?? __('The client'),
+                        'representative' => $this->text($data, 'representative_name') ?? __('the representative'),
+                    ]),
+                    __('On :project. The representative stays as they are.', ['project' => $project ?? __('your project')]),
+                    route('teams.index').'#representative-appeals',
+                ],
+            'meeting.rescheduled' => [
+                __(':sender moved a call', ['sender' => $this->text($data, 'sender_name') ?? __('Somebody')]),
+                __('About :project. It is now on :when.', [
+                    'project' => $project ?? __('your project'),
+                    'when' => $this->moment($data, 'scheduled_at') ?? __('a new date'),
+                ]),
+                $this->conversationUrl($data, $team),
+            ],
             'account.access_blocked' => [
                 __('Someone tried to sign in to your account'),
                 __(':device was blocked because you were using the account. If it was not you, change your password.', [
@@ -511,6 +561,26 @@ class PresentNotification
         return (is_int($agreement) || is_string($agreement)) && (is_int($addendum) || is_string($addendum))
             ? route('agreements.addenda.show', ['current_team' => $team->slug, 'agreement' => $agreement, 'addendum' => $addendum])
             : null;
+    }
+
+    /**
+     * Read a stored ISO date and time as the platform shows it, or null when it is not one.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function moment(array $data, string $key): ?string
+    {
+        $value = $this->text($data, $key);
+
+        if ($value === null) {
+            return null;
+        }
+
+        try {
+            return Carbon::parse($value)->timezone(config('app.timezone'))->format('M j, Y \a\t g:i A');
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**

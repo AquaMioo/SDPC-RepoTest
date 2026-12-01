@@ -197,6 +197,17 @@ export default function AgreementContract({ agreement }: Props) {
                                 {agreement.student.name} · #
                                 {agreement.student.id}
                             </div>
+                            {/* The MoA keeps who signed it; this is who the
+                                client approved to represent the team since. */}
+                            {agreement.currentRepresentative && (
+                                <div
+                                    data-test="current-representative"
+                                    style={{ fontSize: 11.5, color: MUTED(68) }}
+                                >
+                                    Current team representative ·{' '}
+                                    {agreement.currentRepresentative.name}
+                                </div>
+                            )}
                             <div style={{ fontSize: 11.5, color: MUTED(68) }}>
                                 Final delivery ·{' '}
                                 {longDate(agreement.endsOn) ?? 'not set'}

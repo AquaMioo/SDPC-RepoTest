@@ -21,9 +21,9 @@ use Illuminate\Support\Facades\Storage;
  * account owns when nobody else is on it: a client's business — with its
  * postings, their agreements and business profile — or a student's own team.
  *
- * A team other people still sit on is left to them, and handed to the next
- * member in join order (PassTeamLeadership) so it is never left without a
- * leader. The account's threads stop being that team's group chat, the same
+ * A team other people still sit on is left to them, and handed to the
+ * remaining member with the highest role, else the first invited
+ * (PassTeamLeadership), so it is never left without a leader. The account's threads stop being that team's group chat, the same
  * as when somebody leaves it.
  *
  * Teams are soft-deleted elsewhere; here they are force-deleted, because

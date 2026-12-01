@@ -74,7 +74,7 @@ class UpdateMilestoneRequest extends FormRequest
 
         $agreement = $milestone->agreement;
 
-        if ($user->id === $agreement->student_id) {
+        if ($user->id === $agreement->currentRepresentativeId()) {
             return AgreementParty::Student;
         }
 

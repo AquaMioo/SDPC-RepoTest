@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { useEcho } from '@laravel/echo-react';
+import { useEcho, useEchoNotification } from '@laravel/echo-react';
 import {
     BellIcon,
     ChatCircleIcon,
@@ -7,6 +7,7 @@ import {
     UserCircleIcon,
 } from '@phosphor-icons/react';
 import type { CSSProperties, ReactNode } from 'react';
+import { toast } from 'sonner';
 
 import AccountStatusBanner from '@/components/account-status-banner';
 import IncomingCallAlert from '@/components/messaging/incoming-call-alert';
@@ -425,6 +426,9 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
             {!isDeactivated && user !== null && (
                 <UnreadMessagesListener userId={user.id} />
             )}
+            {isStudent && user !== null && (
+                <RemovedFromTeamListener userId={user.id} />
+            )}
             {/* The first-login walkthrough, once per account (owner, 2026-10-18). */}
             {!isDeactivated &&
                 user !== null &&
@@ -613,6 +617,34 @@ const NAV_BADGE_COUNT: CSSProperties = {
  * teammate sharing the read marker. It carries no number, so the header asks
  * for its own (a partial reload of the shared `unreadMessages`).
  */
+/**
+ * The pop-up a student sees the moment their team votes them off.
+ *
+ * App\Notifications\Teams\RemovedFromTeam arrives on the account's own
+ * channel. The page they have open belongs to the team they just left, so it
+ * goes to the Team page, which shows the team they are on now — instead of
+ * their next click landing on a 403. One toast id, shared with the flash the
+ * server sends on that same redirect, so the message shows once.
+ */
+function RemovedFromTeamListener({ userId }: { userId: number }) {
+    useEchoNotification<{ message?: string }>(
+        `App.Models.User.${userId}`,
+        (notification) => {
+            toast.warning(
+                notification.message ??
+                    'You have been removed from your team. You are no longer a member of this team.',
+                { id: 'team-removed' },
+            );
+
+            router.visit(teamsIndex.url());
+        },
+        'team.removed',
+        [userId],
+    );
+
+    return null;
+}
+
 function UnreadMessagesListener({ userId }: { userId: number }) {
     useEcho(
         `App.Models.User.${userId}`,

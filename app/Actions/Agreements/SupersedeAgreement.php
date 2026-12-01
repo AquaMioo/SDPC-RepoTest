@@ -32,68 +32,93 @@ class SupersedeAgreement
     public function handle(Agreement $agreement, User $requestedBy, string $note): Agreement
     {
         return DB::transaction(function () use ($agreement, $requestedBy, $note): Agreement {
-            $successor = Agreement::query()->create([
-                'project_id' => $agreement->project_id,
-                'application_id' => $agreement->application_id,
-                'team_id' => $agreement->team_id,
-                'student_id' => $agreement->student_id,
-                /* Same document, next revision — the reference does not change. */
-                'reference' => $agreement->reference,
-                'version' => $agreement->version + 1,
-                /* Nobody has signed the new version, so it is the SDPC memorandum, current wording. */
-                'template' => AgreementTemplate::SdpcMemorandum,
-                'moa_revision' => config('agreements.sdpc_memorandum.revision'),
-                'status' => AgreementStatus::Draft,
-                'scope_summary' => $agreement->scope_summary,
-                'deliverables' => $agreement->deliverables,
-                'intellectual_property_terms' => $agreement->intellectual_property_terms,
-                'confidentiality_terms' => $agreement->confidentiality_terms,
-                'academic_terms' => $agreement->academic_terms,
-                'starts_on' => $agreement->starts_on,
-                'ends_on' => $agreement->ends_on,
-                'total_amount' => $agreement->total_amount,
-            ]);
-
-            foreach ($agreement->milestones as $milestone) {
-                $successor->milestones()->create([
-                    'position' => $milestone->position,
-                    'title' => $milestone->title,
-                    'description' => $milestone->description,
-                    'amount' => $milestone->amount,
-                    'starts_on' => $milestone->starts_on,
-                    'ends_on' => $milestone->ends_on,
-                    /*
-                     * Work already signed off does not un-happen because the
-                     * terms were revised, so approved milestones carry their
-                     * status across. Everything else starts clean.
-                     */
-                    'status' => $milestone->status->isFinal()
-                        ? $milestone->status
-                        : MilestoneStatus::Pending,
-                    'approved_at' => $milestone->approved_at,
-                    'approved_by' => $milestone->approved_by,
-                ]);
-            }
-
-            /* What either side added to the memorandum carries across too, Section VII included. */
-            foreach ($agreement->requirements as $requirement) {
-                $successor->requirements()->create([
-                    'section' => $requirement->section,
-                    'title' => $requirement->title,
-                    'user_id' => $requirement->user_id,
-                    'body' => $requirement->body,
-                ]);
-            }
-
-            $agreement->update([
-                'status' => AgreementStatus::Superseded,
-                'superseded_by' => $successor->id,
-            ]);
+            $successor = $this->nextVersion($agreement, $agreement->student);
 
             $this->notifyCounterparty($agreement, $requestedBy, $note);
 
             return $successor->load('milestones');
         });
+    }
+
+    /**
+     * Redraw an unsigned agreement for a new student representative.
+     *
+     * Before the MoA is fully signed, a representative the client replaced
+     * (RepresentativeAppeal, scenario before_signing) becomes the student on
+     * the contract. When somebody had already signed this version, the
+     * signature stays on it as it was given, and the next version names the
+     * new representative with no signatures, for both sides to sign again.
+     */
+    public function forNewRepresentative(Agreement $agreement, User $representative): Agreement
+    {
+        return DB::transaction(fn (): Agreement => $this->nextVersion($agreement, $representative)->load('milestones'));
+    }
+
+    /**
+     * Write version + 1 for the given student and retire the current version.
+     */
+    protected function nextVersion(Agreement $agreement, User $student): Agreement
+    {
+        $successor = Agreement::query()->create([
+            'project_id' => $agreement->project_id,
+            'application_id' => $agreement->application_id,
+            'team_id' => $agreement->team_id,
+            'student_id' => $student->id,
+            'student_team_id' => $agreement->student_team_id,
+            /* Same document, next revision — the reference does not change. */
+            'reference' => $agreement->reference,
+            'version' => $agreement->version + 1,
+            /* Nobody has signed the new version, so it is the SDPC memorandum, current wording. */
+            'template' => AgreementTemplate::SdpcMemorandum,
+            'moa_revision' => config('agreements.sdpc_memorandum.revision'),
+            'status' => AgreementStatus::Draft,
+            'scope_summary' => $agreement->scope_summary,
+            'deliverables' => $agreement->deliverables,
+            'intellectual_property_terms' => $agreement->intellectual_property_terms,
+            'confidentiality_terms' => $agreement->confidentiality_terms,
+            'academic_terms' => $agreement->academic_terms,
+            'starts_on' => $agreement->starts_on,
+            'ends_on' => $agreement->ends_on,
+            'total_amount' => $agreement->total_amount,
+        ]);
+
+        foreach ($agreement->milestones as $milestone) {
+            $successor->milestones()->create([
+                'position' => $milestone->position,
+                'title' => $milestone->title,
+                'description' => $milestone->description,
+                'amount' => $milestone->amount,
+                'starts_on' => $milestone->starts_on,
+                'ends_on' => $milestone->ends_on,
+                /*
+                 * Work already signed off does not un-happen because the
+                 * terms were revised, so approved milestones carry their
+                 * status across. Everything else starts clean.
+                 */
+                'status' => $milestone->status->isFinal()
+                    ? $milestone->status
+                    : MilestoneStatus::Pending,
+                'approved_at' => $milestone->approved_at,
+                'approved_by' => $milestone->approved_by,
+            ]);
+        }
+
+        /* What either side added to the memorandum carries across too, Section VII included. */
+        foreach ($agreement->requirements as $requirement) {
+            $successor->requirements()->create([
+                'section' => $requirement->section,
+                'title' => $requirement->title,
+                'user_id' => $requirement->user_id,
+                'body' => $requirement->body,
+            ]);
+        }
+
+        $agreement->update([
+            'status' => AgreementStatus::Superseded,
+            'superseded_by' => $successor->id,
+        ]);
+
+        return $successor;
     }
 
     /**

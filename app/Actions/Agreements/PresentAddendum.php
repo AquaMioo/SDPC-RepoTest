@@ -43,7 +43,7 @@ class PresentAddendum
      */
     public function handle(Addendum $addendum, User $viewer): array
     {
-        $addendum->loadMissing(['agreement.project.team', 'agreement.student', 'services.author', 'payments.payer', 'tasks']);
+        $addendum->loadMissing(['agreement.project.team', 'agreement.student', 'agreement.representative', 'services.author', 'payments.payer', 'tasks']);
 
         $agreement = $addendum->agreement;
         $template = (array) config('agreements.sdpc_addendum');
@@ -79,7 +79,8 @@ class PresentAddendum
                 'title' => (string) $template['title'],
                 'footer' => (string) $template['footer'],
                 'cover' => (array) $template['cover'],
-                'ca1' => $student->name,
+                /* Signed: the name it was signed with, even if the team has another representative since. */
+                'ca1' => $addendum->student_signed_name ?? $student->name,
                 'ca2' => $clientName,
                 'services' => $agreement->project->title,
                 'sections' => $this->sections((array) $template['sections'], $amounts),
@@ -251,7 +252,8 @@ class PresentAddendum
             'objective' => $service->objective,
             'scope' => $service->scope,
             'authorName' => $author?->name,
-            'authorSide' => $author === null ? null : ($author->id === $addendum->agreement->student_id ? 'student' : 'client'),
+            /* By which side the author is on, not by who signed: a replaced representative's additions stay the student side's. */
+            'authorSide' => $author === null ? null : ($author->belongsToTeam($addendum->agreement->team) ? 'client' : 'student'),
             'canChange' => $this->policy->changeService($viewer, $addendum, $service),
         ];
     }

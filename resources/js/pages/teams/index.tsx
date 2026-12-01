@@ -5,6 +5,14 @@ import CreateTeamModal from '@/components/create-team-modal';
 import Heading from '@/components/heading';
 import LeaveTeamModal from '@/components/leave-team-modal';
 import UserAvatar from '@/components/sdpc/user-avatar';
+import {
+    ClientRepresentativeAppeals,
+    TeamRepresentativePanel,
+} from '@/components/teams/representative-appeals';
+import type {
+    ClientRepresentativeAppeal,
+    RepresentativeProject,
+} from '@/components/teams/representative-appeals';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,6 +47,8 @@ type RemovalVote = {
     viewerHasVoted: boolean;
     viewerIsTarget: boolean;
     viewerCanVote: boolean;
+    /** The team has an ongoing project, so the vote cannot pass until it is completed. */
+    teamIsBuilding: boolean;
 };
 
 /** A student team the signed-in client is under contract with. */
@@ -71,6 +81,10 @@ type Props = {
     buildingTeamIds?: number[];
     /** Open votes to remove a member of the student's team. */
     removalVotes?: RemovalVote[];
+    /** The student team's ongoing projects and who represents the team on each. */
+    representativeProjects?: RepresentativeProject[];
+    /** For a client: student teams' appeals to replace their representative. */
+    representativeAppeals?: ClientRepresentativeAppeal[];
 };
 
 export default function TeamsIndex({
@@ -81,6 +95,8 @@ export default function TeamsIndex({
     membership = null,
     buildingTeamIds = [],
     removalVotes = [],
+    representativeProjects = [],
+    representativeAppeals = [],
 }: Props) {
     /*
      * A client administers no team. Theirs is the business they registered
@@ -95,6 +111,8 @@ export default function TeamsIndex({
     const role = usePage<{ auth?: { role?: string | null } }>().props.auth
         ?.role;
     const isClient = role === 'client';
+
+    const currentTeam = teams.find((team) => team.isCurrent) ?? teams[0];
 
     const [leaveTeamDialogOpen, setLeaveTeamDialogOpen] = useState(false);
     const [teamLeaving, setTeamLeaving] = useState<Team | null>(null);
@@ -199,13 +217,34 @@ export default function TeamsIndex({
                     </div>
                 )}
 
+                {/*
+                 * Who represents the team on each ongoing project, and the
+                 * appeal to the client when that person is no longer
+                 * available (spec 2026-12-02). The bell's appeal notices link
+                 * to this anchor.
+                 */}
+                {!isClient && currentTeam && (
+                    <TeamRepresentativePanel
+                        teamSlug={currentTeam.slug}
+                        projects={representativeProjects}
+                    />
+                )}
+
+                {isClient && (
+                    <ClientRepresentativeAppeals
+                        appeals={representativeAppeals}
+                    />
+                )}
+
                 <div className="space-y-3">
                     {teams.map((team) => {
                         /*
                          * Anyone may leave, the lead included once somebody
-                         * else is on the team: it passes to the next member
-                         * in join order (PassTeamLeadership). A student who
-                         * leaves is given a team of their own again.
+                         * else is on the team: it passes to the remaining
+                         * member with the highest role, else the first
+                         * invited (PassTeamLeadership). Never while the team
+                         * has an ongoing project. A student who leaves is
+                         * given a team of their own again.
                          */
                         const isBuilding = buildingTeamIds.includes(team.id);
                         const canLeaveTeam =
@@ -256,7 +295,7 @@ export default function TeamsIndex({
                                                 (team.role !== 'owner' ||
                                                     (team.memberCount ?? 1) >
                                                         1) &&
-                                                ' · On a project — you can leave once the client completes it'}
+                                                ' · Ongoing project — nobody can leave or be removed until the client completes it'}
                                         </span>
                                     </div>
                                 </div>
@@ -455,7 +494,10 @@ function RemovalVoteCard({ vote }: { vote: RemovalVote }) {
                         {vote.needed === 1 ? 'member agrees' : 'members agree'}
                         {vote.openedBy ? ` · started by ${vote.openedBy}` : ''}
                         {vote.targetIsLeader
-                            ? ' · if it passes, the next member to have joined leads the team'
+                            ? ' · if it passes, the remaining member with the highest role leads the team'
+                            : ''}
+                        {vote.teamIsBuilding
+                            ? ' · the team has an ongoing project, so nobody can be removed until the client completes it'
                             : ''}
                     </p>
                 </div>

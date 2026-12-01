@@ -9,7 +9,6 @@ use App\Enums\TeamPermission;
 use App\Models\Addendum;
 use App\Models\AddendumService;
 use App\Models\Agreement;
-use App\Models\Membership;
 use App\Models\User;
 
 /**
@@ -162,7 +161,7 @@ class AddendumPolicy
      */
     public function partyFor(User $user, Agreement $agreement): ?AgreementParty
     {
-        if ($user->id === $agreement->student_id) {
+        if ($user->id === $agreement->currentRepresentativeId()) {
             return AgreementParty::Student;
         }
 
@@ -179,19 +178,16 @@ class AddendumPolicy
     }
 
     /**
-     * Whether the user is on the signing student's team.
+     * Whether the user is on the team that built the contract.
      *
      * Membership, not ownership: the team's Project Manager can hand the role
-     * (and the team's ownership) to a teammate, and the build the signer
-     * signed stays the whole team's work either way.
+     * (and the team's ownership) to a teammate, and the build stays the whole
+     * team's work either way. The build team, not the signer's current one,
+     * and for a completed contract only who was on it by then
+     * (Agreement::hasTeammate) — a team the signer joins later sees none of it.
      */
     protected function isStudentsTeammate(User $user, Agreement $agreement): bool
     {
-        return Membership::query()
-            ->where('user_id', $user->id)
-            ->whereIn('team_id', Membership::query()
-                ->select('team_id')
-                ->where('user_id', $agreement->student_id))
-            ->exists();
+        return $agreement->hasTeammate($user);
     }
 }

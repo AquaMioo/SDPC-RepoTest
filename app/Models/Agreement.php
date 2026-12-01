@@ -37,6 +37,8 @@ use Illuminate\Support\Carbon;
  * @property int $application_id
  * @property int $team_id
  * @property int $student_id
+ * @property int|null $student_team_id The student team that built it: the signer's team when it was drafted.
+ * @property int|null $representative_id Who represents the team now, after the client approved a replacement; null = the signer.
  * @property string $reference
  * @property int $version
  * @property AgreementTemplate $template
@@ -60,6 +62,8 @@ use Illuminate\Support\Carbon;
  * @property-read Application $application
  * @property-read Team $team
  * @property-read User $student
+ * @property-read Team|null $studentTeam
+ * @property-read User|null $representative
  * @property-read Agreement|null $successor
  * @property-read Collection<int, AgreementMilestone> $milestones
  * @property-read Collection<int, AgreementSignature> $signatures
@@ -67,7 +71,7 @@ use Illuminate\Support\Carbon;
  * @property-read Collection<int, Transaction> $transactions
  */
 #[Fillable([
-    'project_id', 'application_id', 'team_id', 'student_id', 'reference',
+    'project_id', 'application_id', 'team_id', 'student_id', 'student_team_id', 'representative_id', 'reference',
     'version', 'template', 'moa_revision', 'status', 'scope_summary', 'deliverables',
     'intellectual_property_terms', 'confidentiality_terms', 'academic_terms',
     'starts_on', 'ends_on', 'total_amount', 'activated_at', 'completed_at', 'superseded_by',
@@ -85,6 +89,24 @@ class Agreement extends Model
     protected $attributes = [
         'template' => 'memorandum',
     ];
+
+    /**
+     * Remember the team the signer builds with, when the caller did not say.
+     *
+     * The team at drafting time is the team that does the work: a team on a
+     * build cannot be left, so it stays that team until the client completes
+     * the project. Teammate access follows it (hasTeammate), never the
+     * signer's current team, or a student's next team would inherit every
+     * contract they had before.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (Agreement $agreement): void {
+            if ($agreement->student_team_id === null && $agreement->student_id !== null) {
+                $agreement->student_team_id = User::query()->find($agreement->student_id)?->studentTeam()?->id;
+            }
+        });
+    }
 
     /**
      * Get the project the agreement covers.
@@ -125,6 +147,120 @@ class Agreement extends Model
     {
         /* Named for the role it plays, so the column has to be spelled out. */
         return $this->belongsTo(User::class, 'student_id');
+    }
+
+    /**
+     * Get the student team that built it: the signer's team when it was drafted.
+     *
+     * @return BelongsTo<Team, $this>
+     */
+    public function studentTeam(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'student_team_id');
+    }
+
+    /**
+     * Get the replacement representative the client approved, if there is one.
+     *
+     * Only ever set on a signed contract (RepresentativeAppeal scenario
+     * after_signing): the MoA keeps its signer in student_id, and this is who
+     * acts for the team from then on. Use currentRepresentative() to read it.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function representative(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'representative_id');
+    }
+
+    /**
+     * Get the appeals to replace the team's representative on this contract, newest first.
+     *
+     * @return HasMany<RepresentativeAppeal, $this>
+     */
+    public function representativeAppeals(): HasMany
+    {
+        return $this->hasMany(RepresentativeAppeal::class)->latest('id');
+    }
+
+    /**
+     * Get the student who represents the team now.
+     *
+     * The original signer until the client approves a replacement on a signed
+     * contract; the replacement after that. Before signing, a replacement
+     * becomes the contract's student outright, so this is the student again.
+     * The student side acts through this person — signing addenda, answering
+     * termination requests, denying — while the signed MoA keeps its signer.
+     */
+    public function currentRepresentative(): User
+    {
+        return $this->representative ?? $this->student;
+    }
+
+    /**
+     * The id of the student who represents the team now.
+     */
+    public function currentRepresentativeId(): int
+    {
+        return $this->representative_id ?? $this->student_id;
+    }
+
+    /**
+     * Whether a replacement now represents the team instead of the signer.
+     */
+    public function hasReplacementRepresentative(): bool
+    {
+        return $this->representative_id !== null && $this->representative_id !== $this->student_id;
+    }
+
+    /**
+     * Whether the user is on the team that built this contract, and may read it as a teammate.
+     *
+     * A member of the build team (student_team_id) — but for a completed
+     * contract only somebody who was on that team by the day it was
+     * completed. A student who joins afterwards, or a team the signer moves
+     * to later, gets none of the work done before them: the contract, its MoA
+     * and its addenda stay with the people who did it.
+     */
+    public function hasTeammate(User $user): bool
+    {
+        if ($this->student_team_id === null) {
+            return false;
+        }
+
+        $joinedAt = Membership::query()
+            ->where('team_id', $this->student_team_id)
+            ->where('user_id', $user->id)
+            ->first(['id', 'created_at']);
+
+        if ($joinedAt === null) {
+            return false;
+        }
+
+        return $this->status !== AgreementStatus::Completed
+            || $this->completed_at === null
+            || $joinedAt->created_at === null
+            || $joinedAt->created_at->lte($this->completed_at);
+    }
+
+    /**
+     * Scope to the contracts the user may read as a teammate: hasTeammate(), in one query.
+     *
+     * @param  Builder<$this>  $query
+     */
+    #[Scope]
+    protected function sharedWithTeammate(Builder $query, User $user): void
+    {
+        $query->whereExists(fn ($membership) => $membership
+            ->selectRaw('1')
+            ->from('team_members')
+            ->whereColumn('team_members.team_id', $query->qualifyColumn('student_team_id'))
+            ->where('team_members.user_id', $user->id)
+            ->where(fn ($joined) => $joined
+                ->where($query->qualifyColumn('status'), '!=', AgreementStatus::Completed->value)
+                ->orWhereNull($query->qualifyColumn('completed_at'))
+                ->orWhereNull('team_members.created_at')
+                ->orWhereColumn('team_members.created_at', '<=', $query->qualifyColumn('completed_at'))));
     }
 
     /**
@@ -352,22 +488,21 @@ class Agreement extends Model
     }
 
     /**
-     * Get the students working on this build: the signer and their team.
+     * Get the students working on this build: the signer, the current
+     * representative and the team that builds it.
      *
-     * Everyone on the team the signing student leads shares the build (see
-     * AgreementPolicy::manageTasks), so this is who hears about it.
+     * The build team (student_team_id), not whatever team the signer is on
+     * today, so a team the signer joins later hears nothing about this one.
      *
      * @return Collection<int, User>
      */
     public function studentSide(): Collection
     {
         return User::query()
-            ->whereKey($this->student_id)
-            ->orWhereIn('id', Membership::query()
+            ->whereKey(array_values(array_unique([$this->student_id, $this->currentRepresentativeId()])))
+            ->when($this->student_team_id !== null, fn ($query) => $query->orWhereIn('id', Membership::query()
                 ->select('user_id')
-                ->whereIn('team_id', Membership::query()
-                    ->select('team_id')
-                    ->where('user_id', $this->student_id)))
+                ->where('team_id', $this->student_team_id)))
             ->get();
     }
 

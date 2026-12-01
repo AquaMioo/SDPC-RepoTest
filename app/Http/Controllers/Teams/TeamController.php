@@ -6,6 +6,7 @@ use App\Actions\Teams\CollaboratingTeams;
 use App\Actions\Teams\CreateTeam;
 use App\Actions\Teams\GiveOwnTeam;
 use App\Actions\Teams\PassTeamLeadership;
+use App\Actions\Teams\PresentRepresentativeAppeals;
 use App\Actions\Teams\VoteToRemoveMember;
 use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
@@ -88,6 +89,17 @@ class TeamController extends Controller
             'collaboratingTeams' => $user->isClient()
                 ? $collaborating->handle($user)
                 : [],
+            /*
+             * Representative appeals (spec 2026-12-02): the student team's
+             * ongoing projects, with who represents the team on each and the
+             * appeals filed; for a client, the appeals waiting on them.
+             */
+            'representativeProjects' => $user->isStudent() && $user->currentTeam !== null
+                ? app(PresentRepresentativeAppeals::class)->forStudentTeam($user, $user->currentTeam)
+                : [],
+            'representativeAppeals' => $user->isClient()
+                ? app(PresentRepresentativeAppeals::class)->forClient($user)
+                : [],
         ];
     }
 
@@ -98,9 +110,14 @@ class TeamController extends Controller
      */
     protected function removalVotes(User $user, Team $team): array
     {
+        $votes = app(VoteToRemoveMember::class)->openVotes($team, $user);
+
+        /* A vote opened before the build started cannot pass during it; the card says so. */
+        $isBuilding = $votes !== [] && $team->isBuilding();
+
         return array_map(
-            fn (array $vote): array => [...$vote, 'teamName' => $team->name, 'teamSlug' => $team->slug],
-            app(VoteToRemoveMember::class)->openVotes($team, $user),
+            fn (array $vote): array => [...$vote, 'teamName' => $team->name, 'teamSlug' => $team->slug, 'teamIsBuilding' => $isBuilding],
+            $votes,
         );
     }
 
@@ -267,9 +284,21 @@ class TeamController extends Controller
      */
     public function leave(Request $request, Team $team, GiveOwnTeam $giveOwnTeam, PassTeamLeadership $passTeamLeadership): RedirectResponse
     {
+        $user = $request->user();
+
+        /*
+         * Said in words, not as a bare 403: a page opened before the build
+         * started can still offer Leave, and the member should learn why the
+         * server refuses it (spec 2026-12-02).
+         */
+        if ($user->belongsToTeam($team) && $team->isBuilding()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('Your team has an ongoing project, so you cannot leave it until the client completes the project. If your representative is unavailable, appeal to the client to replace them from the Team page.')]);
+
+            return back();
+        }
+
         Gate::authorize('leave', $team);
 
-        $user = $request->user();
         $wasCurrent = $user->isCurrentTeam($team);
 
         /* A leader going hands the team to the next member first; the team stays as it is. */

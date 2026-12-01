@@ -246,23 +246,22 @@ class AgreementController extends Controller
     protected function visibleTo(User $user)
     {
         /*
-         * Everyone on the teams this user is on. Their signed contracts are
-         * the ones the user is building against as a teammate — see
-         * AgreementPolicy::view, which decides the same thing for one row.
-         * Membership rather than ownership, so a Project Manager transfer
-         * leaves every teammate's view of a signed build where it was.
+         * The signed contracts of the team that built them, as a teammate —
+         * see AgreementPolicy::view, which decides the same thing for one
+         * row. The build team (agreements.student_team_id), never the signer's
+         * current team, and a completed one only for whoever was on that team
+         * by then: a student's later team inherits none of their old contracts
+         * (spec 2026-12-02). Membership rather than ownership, so a Project
+         * Manager transfer leaves every teammate's view where it was.
          */
-        $teamLeaders = Membership::query()
-            ->select('user_id')
-            ->whereIn('team_id', $user->teams()->select('teams.id'));
-
         return Agreement::query()
             ->where(fn ($query) => $query
                 ->where('student_id', $user->id)
+                ->orWhere('representative_id', $user->id)
                 ->orWhereIn('team_id', $user->teams()->select('teams.id'))
                 ->orWhere(fn ($teammate) => $teammate
-                    ->whereIn('student_id', $teamLeaders)
-                    ->whereIn('status', [AgreementStatus::Active, AgreementStatus::Completed])));
+                    ->whereIn('status', [AgreementStatus::Active, AgreementStatus::Completed])
+                    ->sharedWithTeammate($user)));
     }
 
     /**
@@ -270,7 +269,7 @@ class AgreementController extends Controller
      */
     protected function partyFor(User $user, Agreement $agreement): ?AgreementParty
     {
-        if ($user->id === $agreement->student_id) {
+        if ($user->id === $agreement->currentRepresentativeId()) {
             return AgreementParty::Student;
         }
 

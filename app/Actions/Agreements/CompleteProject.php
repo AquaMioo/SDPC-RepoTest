@@ -6,6 +6,8 @@ use App\Enums\AgreementStatus;
 use App\Enums\ProjectStatus;
 use App\Models\Addendum;
 use App\Models\Agreement;
+use App\Models\Application;
+use App\Models\Conversation;
 use App\Models\Project;
 use App\Models\ProjectRating;
 use App\Models\StudentProfile;
@@ -94,6 +96,23 @@ class CompleteProject
                 ]);
 
             $agreements->each(fn (Agreement $finished) => $this->rate($finished, $project, $rating, $feedback, $rater));
+
+            /*
+             * The project's conversation is archived with it (spec 2026-12-02):
+             * readable as history, no longer an active project chat. Only this
+             * project's thread with the students it was built by — the thread
+             * is keyed by project and student, so no other project's chat is
+             * touched.
+             */
+            Conversation::archiveForCompletedProject(
+                $project->id,
+                Application::query()
+                    ->whereKey($agreements->pluck('application_id')->all())
+                    ->pluck('user_id')
+                    ->map(fn (mixed $id): int => (int) $id)
+                    ->all(),
+                $now,
+            );
 
             return [$project, $previousStatus, $agreements->modelKeys()];
         });

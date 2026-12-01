@@ -15,7 +15,6 @@ use App\Models\Agreement;
 use App\Models\AgreementMilestone;
 use App\Models\AgreementTask;
 use App\Models\DeadlineChangeRequest;
-use App\Models\Membership;
 use App\Models\Team;
 use App\Models\User;
 use App\Support\StudentTier;
@@ -132,6 +131,7 @@ class ProjectManagementController extends Controller
             ->with([
                 'project.team.clientProfile',
                 'student',
+                'representative',
                 'milestones.tasks.verifier',
                 'milestones.tasks.addendum',
                 'addenda.payments',
@@ -171,15 +171,18 @@ class ProjectManagementController extends Controller
         }
 
         /*
-         * The student themselves, plus everyone on the team in the URL: the
-         * builds any teammate signed are the team's work, and a Project
-         * Manager transfer must not take them off anybody's screen.
+         * The student's own, plus the builds of the team in the URL: what the
+         * team built is the team's work, and a Project Manager transfer must
+         * not take it off anybody's screen. The team that BUILT it
+         * (student_team_id), not whichever team the signer is on now — a team
+         * a student joins later sees none of their earlier projects, and
+         * viewProgress (Agreement::hasTeammate) drops a completed one the
+         * viewer joined the team after (spec 2026-12-02).
          */
-        $ownerIds = Membership::query()
-            ->where('team_id', $currentTeam->id)
-            ->pluck('user_id');
-
-        return $query->whereIn('student_id', $ownerIds->push($user->id)->unique()->all());
+        return $query->where(fn (Builder $mine) => $mine
+            ->where('student_id', $user->id)
+            ->orWhere('representative_id', $user->id)
+            ->orWhere('student_team_id', $currentTeam->id));
     }
 
     /**
@@ -198,7 +201,8 @@ class ProjectManagementController extends Controller
             'reference' => $agreement->reference,
             'projectTitle' => $agreement->project->title,
             'counterpart' => $this->counterpart($agreement, $isStudentSide),
-            'studentName' => $agreement->student->name,
+            /* Who represents the team now: the signer, or the replacement the client approved. */
+            'studentName' => $agreement->currentRepresentative()->name,
             'isCompleted' => $agreement->status === AgreementStatus::Completed,
             'completedOn' => $agreement->completed_at?->format('j M Y'),
             'startsOn' => $agreement->starts_on?->toDateString(),
@@ -373,6 +377,6 @@ class ProjectManagementController extends Controller
     {
         return $isStudentSide
             ? ($agreement->project->team->clientProfile?->business_name ?? $agreement->project->team->name)
-            : $agreement->student->name;
+            : $agreement->currentRepresentative()->name;
     }
 }

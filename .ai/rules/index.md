@@ -10,7 +10,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Actions/Agreements/** | .ai/rules/agreements.md |
 | app/Notifications/** | .ai/rules/app-notifications.md |
 | app/Http/Controllers/Auth/RegistrationController.php, app/Http/Controllers/Auth/AccountAppealController.php, app/Http/Middleware/EnsureAccountIsNotMonitored.php, app/Http/Middleware/**, app/Http/Controllers/Auth/** | .ai/rules/auth.md |
-| app/Http/Controllers/Client/StudentProfileController.php | .ai/rules/client.md |
+| app/Http/Controllers/Client/StudentProfileController.php, app/Http/Controllers/Client/RecruitController.php | .ai/rules/client.md |
 | resources/js/components/agreements/** | .ai/rules/components-agreements.md |
 | resources/js/components/** | .ai/rules/components.md |
 | app/Concerns/RegistrationValidationRules.php | .ai/rules/concerns.md |

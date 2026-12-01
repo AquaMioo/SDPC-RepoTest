@@ -27,7 +27,7 @@ class AgreementSignatureController extends Controller
     ): RedirectResponse {
         $user = $request->user();
 
-        $party = $user->id === $agreement->student_id
+        $party = $user->id === $agreement->currentRepresentativeId()
             ? AgreementParty::Student
             : AgreementParty::Client;
 

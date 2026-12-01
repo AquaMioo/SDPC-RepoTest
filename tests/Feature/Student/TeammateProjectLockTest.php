@@ -108,7 +108,12 @@ class TeammateProjectLockTest extends TestCase
         [$leader, $teammate, $project] = $this->teamOnABuild();
         $team = $leader->currentTeam;
 
-        $this->actingAs($teammate)->delete(route('teams.leave', $team))->assertForbidden();
+        /* Refused with a warning that says why, not a bare 403 (spec 2026-12-02). */
+        $this->actingAs($teammate)
+            ->from(route('teams.index'))
+            ->delete(route('teams.leave', $team))
+            ->assertRedirect(route('teams.index'))
+            ->assertInertiaFlash('toast.type', 'error');
         $this->assertTrue($teammate->fresh()->belongsToTeam($team));
 
         $project->update(['status' => ProjectStatus::Completed]);

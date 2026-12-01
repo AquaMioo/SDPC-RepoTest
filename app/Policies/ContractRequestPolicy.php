@@ -31,7 +31,7 @@ class ContractRequestPolicy
         $answering = $contractRequest->party->counterparty();
 
         return $answering === AgreementParty::Student
-            ? $user->id === $agreement->student_id
+            ? $user->id === $agreement->currentRepresentativeId()
             : $user->belongsToTeam($agreement->team)
                 && $user->hasTeamPermission($agreement->team, TeamPermission::ManageProjects);
     }

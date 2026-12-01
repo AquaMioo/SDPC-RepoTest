@@ -5,8 +5,11 @@ namespace App\Http\Middleware;
 use App\Enums\TeamRole;
 use App\Models\Team;
 use App\Models\User;
+use App\Notifications\Teams\RemovedFromTeam;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\DatabaseNotification;
+use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureTeamMembership
@@ -20,6 +23,10 @@ class EnsureTeamMembership
     {
         [$user, $team] = [$request->user(), $this->team($request)];
 
+        if ($user && $team && ! $user->belongsToTeam($team) && $this->wasRemovedFrom($user, $team) && ! $request->expectsJson()) {
+            return $this->toTeamPage();
+        }
+
         abort_if(! $user || ! $team || ! $user->belongsToTeam($team), 403);
 
         $this->ensureTeamMemberHasRequiredRole($user, $team, $minimumRole);
@@ -29,6 +36,31 @@ class EnsureTeamMembership
         }
 
         return $next($request);
+    }
+
+    /**
+     * Whether the user was voted off this team (RemovedFromTeam in their bell).
+     *
+     * A removed student's open pages still point at the old team, so their
+     * next click used to land on a raw 403. Since 2026-12-02 it lands on the
+     * Team page, which shows the team they are on now, with the message.
+     */
+    protected function wasRemovedFrom(User $user, Team $team): bool
+    {
+        return $user->notifications()
+            ->where('type', RemovedFromTeam::class)
+            ->get(['data'])
+            ->contains(fn (DatabaseNotification $notification): bool => (int) ($notification->data['team_id'] ?? 0) === $team->id);
+    }
+
+    /**
+     * Send a removed member to their Team page, saying why.
+     */
+    protected function toTeamPage(): Response
+    {
+        Inertia::flash('toast', ['type' => 'warning', 'message' => RemovedFromTeam::message(), 'id' => 'team-removed']);
+
+        return redirect()->route('teams.index');
     }
 
     /**

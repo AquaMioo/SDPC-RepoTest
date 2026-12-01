@@ -160,11 +160,16 @@ class Addendum extends Model
     }
 
     /**
-     * Get CA1, the Student Team Lead: the student who signed the memorandum.
+     * Get CA1, the Student Team Lead: the team's current representative.
+     *
+     * The student who signed the memorandum, until the client approves a
+     * replacement (RepresentativeAppeal, after signing) — then the
+     * replacement, who signs every addendum from then on. An addendum already
+     * signed keeps the name it was signed with (student_signed_name).
      */
     public function studentRepresentative(): User
     {
-        return $this->agreement->student;
+        return $this->agreement->currentRepresentative();
     }
 
     /**

@@ -78,6 +78,14 @@ class PresentAgreement
                 'name' => $agreement->student->name,
                 'signatoryName' => $this->signatureFor($agreement, AgreementParty::Student)?->signed_name,
             ],
+            /*
+             * Who represents the team now, when the client approved a
+             * replacement after signing. The signed MoA keeps the original
+             * signer (`student`); this is who acts for the team from then on.
+             */
+            'currentRepresentative' => $agreement->hasReplacementRepresentative()
+                ? ['name' => $agreement->currentRepresentative()->name]
+                : null,
 
             'scopeSummary' => $agreement->scope_summary,
             'deliverables' => $agreement->deliverables ?? [],
@@ -281,7 +289,8 @@ class PresentAgreement
             'title' => $entry->title,
             'body' => $entry->body,
             'authorName' => $author?->name,
-            'authorSide' => $author === null ? null : ($author->id === $agreement->student_id ? 'student' : 'client'),
+            /* By which side the author is on, not by who signs: a replaced representative's additions stay the student side's. */
+            'authorSide' => $author === null ? null : ($author->belongsToTeam($agreement->team) ? 'client' : 'student'),
             'canChange' => $viewer->can('changeRequirement', [$agreement, $entry]),
         ];
     }

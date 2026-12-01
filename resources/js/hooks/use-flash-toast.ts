@@ -13,7 +13,10 @@ export function useFlashToast(): void {
                 return;
             }
 
-            toast[data.type](data.message);
+            toast[data.type](
+                data.message,
+                data.id ? { id: data.id } : undefined,
+            );
         });
     }, []);
 }

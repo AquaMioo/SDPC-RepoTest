@@ -31,7 +31,43 @@ class HomeController extends Controller
         return Inertia::render('welcome', [
             'stats' => $this->stats(),
             'testimonials' => $this->testimonials(),
+            'about' => $this->about(),
         ]);
+    }
+
+    /**
+     * The About Us section: what SDPC is for, and who built it.
+     *
+     * Taken from the team's own capstone manuscript (Student Developer Project
+     * Connection, STI College San Jose Del Monte, 2026): the purpose and
+     * objectives, the four developers as the title page names them, and the
+     * capstone adviser. Nothing is added that the manuscript does not say —
+     * no roles, photos or contact details.
+     *
+     * @return array{title: string, summary: string, purpose: list<string>, forClients: string, forStudents: string, developers: list<string>, program: string, school: string, adviser: string}
+     */
+    protected function about(): array
+    {
+        return [
+            'title' => 'Student Developer Project Connection',
+            'summary' => 'SDPC is a web-based collaborative platform with AI client matching for students in San Jose Del Monte. It connects tertiary students who need a real client for their capstone project with local businesses that need a system built.',
+            'purpose' => [
+                'Make it easier for students to find a client for their capstone, instead of relying on personal connections, social media and physical visits.',
+                'Improve communication, coordination and collaboration between students and clients, with messaging, online meetings, task management and progress tracking in one place.',
+                'Strengthen clients’ trust in working with students, through profiles that present their skills and previous project experience.',
+            ],
+            'forClients' => 'Clients post the system they need, find student developers recommended by AI matching, and follow the work through a signed Memorandum of Agreement, project management and messaging.',
+            'forStudents' => 'Students find clients and projects matched to their skills, work on them as a team, and build a record of completed capstone projects.',
+            'developers' => [
+                'Nigen Andrei S. Bustamante',
+                'Jeremie G. Caasi',
+                'Jerry Boy I. Capiok',
+                'Adrian Seth B. Lagasca',
+            ],
+            'program' => 'Bachelor of Science in Information Technology',
+            'school' => 'STI College San Jose Del Monte',
+            'adviser' => 'Enoch James C. Tayanguna',
+        ];
     }
 
     /**

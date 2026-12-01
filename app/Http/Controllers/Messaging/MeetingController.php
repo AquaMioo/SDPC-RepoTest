@@ -7,17 +7,24 @@ use App\Actions\Messaging\RingParticipants;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Messaging\OpenMeetingRequest;
+use App\Http\Requests\Messaging\RescheduleMeetingRequest;
 use App\Models\Conversation;
 use App\Models\Meeting;
 use App\Models\Team;
 use App\Models\User;
+use App\Notifications\Messaging\MeetingRescheduled;
 use App\Services\Agora\RtcTokenBuilder;
+use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
+use Throwable;
 
 /**
  * Video meetings on a project conversation.
@@ -241,6 +248,71 @@ class MeetingController extends Controller
         }
 
         return response()->json(['meeting' => $this->present($meeting->fresh())]);
+    }
+
+    /**
+     * Move a booked call to a new time. Any participant may, as with end().
+     *
+     * The same row is updated rather than a second one booked, so the old
+     * time stops being the meeting's schedule everywhere it is read (the
+     * thread, the dashboards' upcoming meetings) and nobody turns up to it.
+     * Only a call nobody has joined yet: once it has started, or ended, there
+     * is no booking left to move. Everyone else in the thread is told — live
+     * over the thread's channel (MeetingScheduled, the same event a booking
+     * sends) and in the bell (MeetingRescheduled).
+     */
+    public function reschedule(RescheduleMeetingRequest $request, Team $currentTeam, Meeting $meeting): JsonResponse
+    {
+        $this->ensureEnabled();
+
+        $user = $request->user();
+
+        abort_unless($meeting->isParticipant($user), HttpResponse::HTTP_FORBIDDEN);
+
+        /* A thread nobody may write in — not accepted yet, or archived — books nothing either. */
+        abort_unless($meeting->conversation->isOpenForChat(), HttpResponse::HTTP_FORBIDDEN);
+
+        $previousAt = DB::transaction(function () use ($meeting, $request): ?CarbonInterface {
+            $locked = Meeting::query()->lockForUpdate()->findOrFail($meeting->id);
+
+            if (! $locked->isScheduled() || $locked->ended_at !== null) {
+                throw ValidationException::withMessages([
+                    'scheduled_at' => __('This call has already started or ended, so it cannot be rescheduled.'),
+                ]);
+            }
+
+            $previousAt = $locked->scheduled_at;
+
+            $locked->forceFill(['scheduled_at' => $request->date('scheduled_at')])->save();
+
+            return $previousAt;
+        });
+
+        $meeting->refresh()->load('conversation.project');
+
+        /* Courtesies on top of a write that already succeeded, like a booking's. */
+        $this->announce->handle($meeting);
+        $this->notifyOthers($meeting, $user, $previousAt);
+
+        return response()->json(['meeting' => $this->present($meeting)]);
+    }
+
+    /**
+     * Put the moved call in everyone else's bell; a failed note never undoes the move.
+     */
+    private function notifyOthers(Meeting $meeting, User $movedBy, ?CarbonInterface $previousAt): void
+    {
+        try {
+            Notification::send(
+                $meeting->conversation->participants()->reject(fn (User $person): bool => $person->is($movedBy))->values(),
+                new MeetingRescheduled($meeting, $movedBy, $previousAt),
+            );
+        } catch (Throwable $exception) {
+            Log::warning('A meeting was rescheduled but the other participants could not be notified.', [
+                'meeting_id' => $meeting->id,
+                'reason' => $exception->getMessage(),
+            ]);
+        }
     }
 
     /**

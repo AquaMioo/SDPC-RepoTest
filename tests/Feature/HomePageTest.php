@@ -29,6 +29,35 @@ class HomePageTest extends TestCase
         $this->get(route('home'))->assertOk();
     }
 
+    public function test_about_us_describes_the_system_and_the_team_behind_it(): void
+    {
+        $this->get(route('home'))->assertInertia(
+            fn (AssertableInertia $page) => $page
+                ->component('welcome')
+                ->where('about.title', 'Student Developer Project Connection')
+                ->where('about.summary', fn (string $summary): bool => str_contains($summary, 'connects tertiary students')
+                    && str_contains($summary, 'local businesses'))
+                ->has('about.purpose', 3)
+                /* The developers as the capstone manuscript's title page names them. */
+                ->where('about.developers', [
+                    'Nigen Andrei S. Bustamante',
+                    'Jeremie G. Caasi',
+                    'Jerry Boy I. Capiok',
+                    'Adrian Seth B. Lagasca',
+                ])
+                ->where('about.school', 'STI College San Jose Del Monte')
+                ->where('about.adviser', 'Enoch James C. Tayanguna')
+        );
+    }
+
+    public function test_the_about_us_link_leads_to_the_section(): void
+    {
+        $page = (string) file_get_contents(resource_path('js/pages/welcome.tsx'));
+
+        $this->assertStringContainsString('href="#about"', $page);
+        $this->assertStringContainsString('id="about"', $page);
+    }
+
     public function test_a_brand_new_platform_reports_zeroes_rather_than_invented_figures(): void
     {
         $this->get(route('home'))->assertInertia(

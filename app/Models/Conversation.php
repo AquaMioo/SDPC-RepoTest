@@ -6,6 +6,7 @@ use App\Enums\AgreementStatus;
 use App\Enums\ApplicationSource;
 use App\Enums\ApplicationStatus;
 use App\Enums\UserRole;
+use Carbon\CarbonInterface;
 use Database\Factories\ConversationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -32,6 +33,7 @@ use Illuminate\Support\Facades\DB;
  * @property Carbon|null $last_message_at
  * @property int|null $client_read_message_id
  * @property int|null $student_read_message_id
+ * @property Carbon|null $archived_at Set when the project the thread is about was completed; the thread is read-only from then on.
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Project $project
@@ -217,6 +219,10 @@ class Conversation extends Model
      */
     public function isOpenForChat(): bool
     {
+        if ($this->isArchived()) {
+            return false;
+        }
+
         return Application::query()
             ->where('project_id', $this->project_id)
             ->where('user_id', $this->user_id)
@@ -225,10 +231,45 @@ class Conversation extends Model
     }
 
     /**
+     * Whether the thread is archived: its project was completed (CompleteProject).
+     *
+     * An archived thread is no longer an active project conversation. Its
+     * history stays readable for everyone who could read it, under the same
+     * access rules, but nobody writes, reacts or calls in it again, and the
+     * inbox lists it below the active ones. Only the completed project's own
+     * thread is archived — every other project's thread is left as it is.
+     */
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
+    }
+
+    /**
+     * Archive the threads of a completed project with the students it was built by.
+     *
+     * The thread is keyed by project and student, so this can never reach a
+     * conversation about any other project.
+     *
+     * @param  list<int>  $studentIds  The students whose applications the completed agreements came from.
+     */
+    public static function archiveForCompletedProject(int $projectId, array $studentIds, CarbonInterface $at): void
+    {
+        static::query()
+            ->where('project_id', $projectId)
+            ->whereIn('user_id', $studentIds)
+            ->whereNull('archived_at')
+            ->update(['archived_at' => $at]);
+    }
+
+    /**
      * Why the thread is still read-only, for the screen, or null once it is open.
      */
     public function chatLockReason(User $viewer): ?string
     {
+        if ($this->isArchived()) {
+            return __('This project is completed, so its conversation is archived. Its history stays here to read.');
+        }
+
         if ($this->isOpenForChat()) {
             return null;
         }
@@ -540,6 +581,7 @@ class Conversation extends Model
     {
         return [
             'last_message_at' => 'datetime',
+            'archived_at' => 'datetime',
             'client_read_message_id' => 'integer',
             'student_read_message_id' => 'integer',
         ];

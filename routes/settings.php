@@ -6,6 +6,7 @@ use App\Http\Controllers\Settings\GcashAccountController;
 use App\Http\Controllers\Settings\PasswordSetupController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
+use App\Http\Controllers\Teams\RepresentativeAppealController;
 use App\Http\Controllers\Teams\TeamController;
 use App\Http\Controllers\Teams\TeamInvitationController;
 use App\Http\Controllers\Teams\TeamMemberController;
@@ -93,7 +94,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::post('settings/teams/{team}/invitations', [TeamInvitationController::class, 'store'])->name('teams.invitations.store');
         Route::delete('settings/teams/{team}/invitations/{invitation}', [TeamInvitationController::class, 'destroy'])->name('teams.invitations.destroy');
+
+        /* A remaining member asks the client to replace the team's representative on a project. */
+        Route::post('settings/teams/{team}/representative-appeals', [RepresentativeAppealController::class, 'store'])
+            ->middleware('throttle:12,1')
+            ->name('teams.representative-appeals.store');
     });
+
+    /* The client's answer, from their Team page (AgreementPolicy::decideRepresentativeAppeal). */
+    Route::post('settings/representative-appeals/{representativeAppeal}/approve', [RepresentativeAppealController::class, 'approve'])
+        ->name('representative-appeals.approve');
+    Route::post('settings/representative-appeals/{representativeAppeal}/reject', [RepresentativeAppealController::class, 'reject'])
+        ->name('representative-appeals.reject');
 });
 
 Route::get('.well-known/passkey-endpoints', function () {

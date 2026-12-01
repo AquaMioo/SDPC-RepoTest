@@ -164,6 +164,17 @@ class ProfileController extends Controller
             ]);
         }
 
+        /*
+         * Deleting the account takes the student off their team, and a team
+         * with an ongoing project keeps every member until the client
+         * completes it (spec 2026-12-02) — the teammates who did not sign too.
+         */
+        if ($user->isStudent() && $user->isLockedToProject()) {
+            throw ValidationException::withMessages([
+                $user->password === null ? 'code' : 'password' => __('Your account cannot be deleted while your team has an ongoing project.'),
+            ]);
+        }
+
         /* No password to confirm with: the mailed code stands in for it. */
         if ($user->password === null) {
             $result = $passwords->check($user->email, OneTimePasswordPurpose::DeleteAccount, $request->validated('code'));

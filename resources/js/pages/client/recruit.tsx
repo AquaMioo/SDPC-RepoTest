@@ -8,6 +8,7 @@ import {
 } from '@phosphor-icons/react';
 import { useState } from 'react';
 import BriefDialog from '@/components/sdpc/brief-dialog';
+import type { MatchableProject } from '@/components/sdpc/brief-dialog';
 import { Btn } from '@/components/sdpc/btn';
 import { ListSkeleton } from '@/components/sdpc/list-skeleton';
 import { Panel, PanelAccent, PanelKicker } from '@/components/sdpc/panel';
@@ -42,6 +43,8 @@ type Props = {
     /** What the screen is ranking against, when a brief was described. */
     idea: { title: string; description: string };
     context: { slug: string; title: string } | null;
+    /** The business's own Open/Active projects, for Match my project's dropdown. */
+    matchableProjects: MatchableProject[];
     matchingEnabled?: boolean;
     /** What building the searched-for system actually takes. */
     scopeSkills: { slug: string; name: string; isRequired: boolean }[];
@@ -60,6 +63,7 @@ export default function Recruit({
     filters,
     idea,
     context,
+    matchableProjects,
     matchingEnabled,
     scopeSkills,
     highlight,
@@ -163,14 +167,14 @@ export default function Recruit({
                             <Input
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Search skills or school"
+                                placeholder="Search Students"
                                 aria-label="Search students"
                                 className="pl-8"
                             />
                         </form>
                     </div>
 
-                    {rankingByIdea && (
+                    {(rankingByIdea || context) && (
                         <Panel
                             padding="md"
                             gap="sm"
@@ -179,9 +183,11 @@ export default function Recruit({
                             <SparkleIcon className="text-[15px]" />
                             <span className="mr-auto text-[13px]">
                                 Ranked by who can build
-                                {idea.title !== ''
-                                    ? ` “${idea.title}”`
-                                    : ' your project'}
+                                {context
+                                    ? ` “${context.title}”`
+                                    : idea.title !== ''
+                                      ? ` “${idea.title}”`
+                                      : ' your project'}
                             </span>
                             <button
                                 type="button"
@@ -189,6 +195,7 @@ export default function Recruit({
                                 className="text-[12.5px]"
                                 onClick={() =>
                                     apply({
+                                        project: undefined,
                                         idea_title: undefined,
                                         idea_description: undefined,
                                     })
@@ -280,9 +287,12 @@ export default function Recruit({
                         titlePlaceholder="Ex: Inventory System with Predictive Analytics"
                         bodyLabel="Project description"
                         bodyPlaceholder="What should the system do, who will use it, and what stage are you at?"
-                        value={idea}
+                        value={{ ...idea, project: context?.slug ?? null }}
+                        projects={matchableProjects}
                         onConfirm={(next) =>
                             apply({
+                                /* A picked project replaces a written brief, and the other way round. */
+                                project: next.project || undefined,
                                 idea_title: next.title || undefined,
                                 idea_description: next.description || undefined,
                             })

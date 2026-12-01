@@ -2,6 +2,7 @@ import { Form, Head, router, usePage } from '@inertiajs/react';
 import { ChevronDown, Mail, UserPlus, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
+import { toast } from 'sonner';
 import CancelInvitationModal from '@/components/cancel-invitation-modal';
 import DeleteTeamModal from '@/components/delete-team-modal';
 import Heading from '@/components/heading';
@@ -44,6 +45,10 @@ import type {
     TeamPermissions,
 } from '@/types';
 
+/** Said when somebody tries to remove a member while the team is building. */
+const ONGOING_PROJECT_WARNING =
+    'Your team has an ongoing project, so nobody can be removed from it until the client completes the project. If your representative is unavailable, appeal to the client to replace them from the Team page.';
+
 type Props = {
     team: Team;
     members: TeamMember[];
@@ -85,9 +90,11 @@ export default function TeamEdit({
     );
     /*
      * Every member may start or join a vote to remove anybody else — the lead
-     * included (the team then passes to the next member who joined). Nobody
-     * votes on themselves; they leave instead.
+     * included (the team then passes to the remaining member with the highest
+     * role). Nobody votes on themselves; they leave instead. Not while the
+     * team has an ongoing project: the server refuses, so the button says why.
      */
+    const isBuilding = (background.buildingTeamIds ?? []).includes(team.id);
     const viewerId = usePage<{ auth?: { user?: { id: number } | null } }>()
         .props.auth?.user?.id;
     const [cancelInvitationDialogOpen, setCancelInvitationDialogOpen] =
@@ -111,6 +118,12 @@ export default function TeamEdit({
     };
 
     const confirmRemoveMember = (member: TeamMember) => {
+        if (isBuilding) {
+            toast.warning(ONGOING_PROJECT_WARNING);
+
+            return;
+        }
+
         setMemberToRemove(member);
         setRemoveMemberDialogOpen(true);
     };
@@ -209,9 +222,11 @@ export default function TeamEdit({
                                     variant="small"
                                     title="Team members"
                                     description={
-                                        permissions.canCreateInvitation
-                                            ? 'Manage who belongs to this team'
-                                            : ''
+                                        isBuilding
+                                            ? 'Your team has an ongoing project, so nobody can leave or be removed until the client completes it.'
+                                            : permissions.canCreateInvitation
+                                              ? 'Manage who belongs to this team'
+                                              : ''
                                     }
                                 />
 
