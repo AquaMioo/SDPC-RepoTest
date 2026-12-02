@@ -51,6 +51,13 @@ final class AuthHome
         // to be registered before anything calls route() on this request.
         URL::defaults(['current_team' => $team->slug]);
 
+        // A student without a Description and skills can reach only their
+        // profile and Settings (spec 2026-12-03), so they land on the profile
+        // instead of bouncing off RequireCompleteStudentProfile.
+        if ($user->mustCompleteProfile()) {
+            return route('student.profile.edit', ['current_team' => $team->slug], absolute: false);
+        }
+
         return "/{$team->slug}{$redirect}";
     }
 }

@@ -216,6 +216,65 @@ class StudentCodeLoginTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->where('loginCode', null));
     }
 
+    public function test_an_abandoned_code_step_is_not_restored_once_its_code_has_expired(): void
+    {
+        User::factory()->student()->create(['email' => 'juan@sti.edu.ph', 'password' => null]);
+
+        $this->post(route('login.code'), ['email' => 'juan@sti.edu.ph']);
+
+        $this->travel(config('otp.expires_after') + 1)->minutes();
+
+        /* Coming back to Log in opens the ordinary form, not the old code box. */
+        $this->get(route('login'))
+            ->assertInertia(fn (Assert $page) => $page->component('auth/login')->where('loginCode', null));
+
+        /* And the abandoned step is gone from the session for good. */
+        $this->travelBack();
+        $this->get(route('login'))
+            ->assertInertia(fn (Assert $page) => $page->where('loginCode', null));
+    }
+
+    public function test_the_code_step_survives_a_refresh_while_its_code_is_still_good(): void
+    {
+        $this->post(route('login.code'), ['email' => 'juan@sti.edu.ph']);
+
+        $this->travel(config('otp.expires_after') - 1)->minutes();
+
+        $this->get(route('login'))
+            ->assertInertia(fn (Assert $page) => $page->where('loginCode.email', 'juan@sti.edu.ph'));
+    }
+
+    public function test_an_expired_code_starts_the_sign_in_over_with_a_reason(): void
+    {
+        User::factory()->student()->create(['email' => 'juan@sti.edu.ph', 'password' => null]);
+
+        $this->post(route('login.code'), ['email' => 'juan@sti.edu.ph']);
+        $code = $this->lastCodeSentTo('juan@sti.edu.ph');
+
+        $this->travel(config('otp.expires_after') + 1)->minutes();
+
+        $this->post(route('login.code.verify'), ['code' => $code])
+            ->assertRedirect(route('login'))
+            ->assertInertiaFlash('toast.type', 'error');
+
+        $this->assertGuest();
+
+        $this->get(route('login'))
+            ->assertInertia(fn (Assert $page) => $page->where('loginCode', null));
+    }
+
+    public function test_a_code_step_from_a_closed_tab_is_given_up_by_the_login_screen(): void
+    {
+        $page = (string) file_get_contents(resource_path('js/pages/auth/login.tsx'));
+
+        /* The tab that asked for the code marks itself; sessionStorage ends with the tab. */
+        $this->assertStringContainsString('window.sessionStorage.setItem(CODE_TAB_KEY', $page);
+        $this->assertStringContainsString('onBefore={markCodeTab}', $page);
+        /* Any other tab gives the step up on the server and shows the ordinary form. */
+        $this->assertStringContainsString('router.delete(cancelLoginCode.url()', $page);
+        $this->assertStringContainsString('const activeCode = abandoned ? null : loginCode;', $page);
+    }
+
     public function test_a_signed_in_student_can_not_ask_for_a_code(): void
     {
         $student = User::factory()->student()->create(['email' => 'juan@sti.edu.ph']);

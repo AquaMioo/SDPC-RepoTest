@@ -12,6 +12,7 @@ use App\Models\Conversation;
 use App\Models\Meeting;
 use App\Models\Team;
 use App\Models\User;
+use App\Notifications\Messaging\MeetingCancelled;
 use App\Notifications\Messaging\MeetingRescheduled;
 use App\Services\Agora\RtcTokenBuilder;
 use Carbon\CarbonInterface;
@@ -298,6 +299,66 @@ class MeetingController extends Controller
     }
 
     /**
+     * Call off a booked call (spec 2026-12-03).
+     *
+     * Any participant may, the same people who may reschedule it. Only a call
+     * nobody has joined yet: once it started, or ended, or was already called
+     * off, there is no booking left to cancel. The row is kept, marked
+     * cancelled (and ended, so it is never offered to join again), and stays
+     * on the thread as Cancelled. Everyone else in the conversation is told
+     * live over the thread's channel and in their bell (MeetingCancelled).
+     */
+    public function cancel(Request $request, Team $currentTeam, Meeting $meeting): JsonResponse
+    {
+        $this->ensureEnabled();
+
+        $user = $request->user();
+
+        abort_unless($meeting->isParticipant($user), HttpResponse::HTTP_FORBIDDEN);
+
+        DB::transaction(function () use ($meeting, $user): void {
+            $locked = Meeting::query()->lockForUpdate()->findOrFail($meeting->id);
+
+            if (! $locked->isScheduled() || $locked->ended_at !== null) {
+                throw ValidationException::withMessages([
+                    'meeting' => $locked->isCancelled()
+                        ? __('This call was already cancelled.')
+                        : __('This call has already started or ended, so it cannot be cancelled.'),
+                ]);
+            }
+
+            $locked->forceFill([
+                'cancelled_at' => now(),
+                'cancelled_by' => $user->id,
+                'ended_at' => now(),
+            ])->save();
+        });
+
+        $meeting->refresh()->load('conversation.project');
+
+        /*
+         * Courtesies on top of a write that already succeeded. The thread's
+         * own channel re-reads the meeting list, where the call now reads
+         * Cancelled, the same way a booking or a new time arrives.
+         */
+        $this->announce->handle($meeting);
+
+        try {
+            Notification::send(
+                $meeting->conversation->participants()->reject(fn (User $person): bool => $person->is($user))->values(),
+                new MeetingCancelled($meeting, $user),
+            );
+        } catch (Throwable $exception) {
+            Log::warning('A meeting was cancelled but the other participants could not be notified.', [
+                'meeting_id' => $meeting->id,
+                'reason' => $exception->getMessage(),
+            ]);
+        }
+
+        return response()->json(['meeting' => $this->present($meeting)]);
+    }
+
+    /**
      * Put the moved call in everyone else's bell; a failed note never undoes the move.
      */
     private function notifyOthers(Meeting $meeting, User $movedBy, ?CarbonInterface $previousAt): void
@@ -392,6 +453,7 @@ class MeetingController extends Controller
             'isScheduled' => $meeting->isScheduled(),
             'startedAt' => $meeting->started_at?->toIso8601String(),
             'endedAt' => $meeting->ended_at?->toIso8601String(),
+            'cancelledAt' => $meeting->cancelled_at?->toIso8601String(),
         ];
     }
 

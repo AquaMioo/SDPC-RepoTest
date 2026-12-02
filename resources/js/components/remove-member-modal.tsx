@@ -50,7 +50,7 @@ export default function RemoveMemberModal({
                         team? They leave once everyone else on the team agrees;
                         the others are notified and vote on the Team page.
                         {member?.role === 'owner'
-                            ? ' They lead the team, so if the vote passes the next member to have joined leads it.'
+                            ? ' They lead the team, so if the vote passes the remaining member with the highest role leads it.'
                             : ''}
                     </DialogDescription>
                 </DialogHeader>

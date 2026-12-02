@@ -2,8 +2,11 @@
 
 namespace App\Http\Requests\Client;
 
+use App\Enums\ApplicationSource;
+use App\Enums\ApplicationStatus;
 use App\Enums\TeamPermission;
 use App\Enums\UserRole;
+use App\Models\Application;
 use App\Models\Project;
 use App\Models\User;
 use App\Support\StudentTier;
@@ -67,6 +70,26 @@ class InviteStudentRequest extends FormRequest
 
             $student = User::query()->find($this->integer('user_id'));
 
+            /*
+             * A student who has applied to this business is answered, not
+             * invited (spec 2026-12-03): the client accepts or rejects the
+             * application they already sent rather than opening a second,
+             * conflicting thread of the same conversation.
+             */
+            $application = $this->applicationAwaitingDecision();
+
+            if ($student !== null && $application !== null) {
+                $validator->errors()->add(
+                    'user_id',
+                    __(':name has already applied to “:project”. Accept or reject that application instead of sending an invitation.', [
+                        'name' => $student->name,
+                        'project' => $application->project->title,
+                    ]),
+                );
+
+                return;
+            }
+
             if ($student !== null && StudentTier::isAtCapacity($student)) {
                 $validator->errors()->add(
                     'user_id',
@@ -74,6 +97,27 @@ class InviteStudentRequest extends FormRequest
                 );
             }
         });
+    }
+
+    /**
+     * The student's own application to one of this business's live postings
+     * that is still waiting for the business to accept or reject it.
+     */
+    protected function applicationAwaitingDecision(): ?Application
+    {
+        $project = $this->route('project');
+
+        if (! $project instanceof Project) {
+            return null;
+        }
+
+        return Application::query()
+            ->where('user_id', $this->integer('user_id'))
+            ->where('source', '!=', ApplicationSource::Invited)
+            ->whereIn('status', [ApplicationStatus::Pending, ApplicationStatus::Shortlisted])
+            ->whereHas('project', fn ($projects) => $projects->withoutTrashed()->where('team_id', $project->team_id))
+            ->with('project:id,title')
+            ->first();
     }
 
     /**

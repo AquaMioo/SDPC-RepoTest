@@ -51,7 +51,7 @@ class UpdateTeamMemberRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'role.enum' => __('Choose Programmer, System Analyst or Quality Assurance Specialist. The Project Manager role moves only by transfer.'),
+            'role.enum' => __('Choose Programmer Specialist, System Analyst or Quality Assurance. The Project Manager role moves only by transfer.'),
         ];
     }
 }

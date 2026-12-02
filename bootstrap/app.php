@@ -6,6 +6,7 @@ use App\Http\Middleware\EndSessionOnLoginScreen;
 use App\Http\Middleware\EnforceSingleSession;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RequireCompleteStudentProfile;
 use App\Http\Middleware\SetTeamUrlDefaults;
 use App\Http\Middleware\TouchLastSeen;
 use App\Support\AuthHome;
@@ -38,6 +39,8 @@ return Application::configure(basePath: dirname(__DIR__))
             EndSessionOnLoginScreen::class,
             // A deactivated account signs in to Settings and its appeal, and nowhere else.
             ConfineDeactivatedAccounts::class,
+            // A student without a Description and skills reaches only their profile and Settings.
+            RequireCompleteStudentProfile::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
             SetTeamUrlDefaults::class,

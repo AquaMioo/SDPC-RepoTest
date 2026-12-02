@@ -29,6 +29,7 @@ class ConfineDeactivatedAccounts
     private const OPEN_ROUTES = [
         // Public pages.
         'home',
+        'about',
         'legal',
         // Signing in and out. A login screen ends the session on its own
         // (EndSessionOnLoginScreen), and the heartbeat keeps one device per

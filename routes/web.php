@@ -34,6 +34,9 @@ Route::pattern('current_team', '(?!(?:'.implode('|', array_map(
  */
 Route::get('/', HomeController::class)->name('home');
 
+/* About Us, public like the landing page that links to it. */
+Route::get('about', [HomeController::class, 'about'])->name('about');
+
 /*
  * The legal documents, equally public. Registered up here with the landing
  * page rather than beside a module: the registration form asks people to agree

@@ -253,6 +253,9 @@ class DatabaseSeeder extends Seeder
             Skill::query()->whereIn('slug', array_map(Str::slug(...), $skills))->pluck('id'),
         );
 
+        /* A Description and skills: the tester's platform is open (spec 2026-12-03). */
+        $user->syncProfileCompletion();
+
         $this->verifyStudentCredential($user, $attributes['school']);
     }
 

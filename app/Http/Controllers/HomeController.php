@@ -31,12 +31,24 @@ class HomeController extends Controller
         return Inertia::render('welcome', [
             'stats' => $this->stats(),
             'testimonials' => $this->testimonials(),
-            'about' => $this->about(),
         ]);
     }
 
     /**
-     * The About Us section: what SDPC is for, and who built it.
+     * Show About Us on a page of its own (spec 2026-12-03).
+     *
+     * The landing page's About Us link opens this rather than scrolling to a
+     * section further down; the content is unchanged.
+     */
+    public function about(): Response
+    {
+        return Inertia::render('about', [
+            'about' => $this->aboutUs(),
+        ]);
+    }
+
+    /**
+     * About Us: what SDPC is for, and who built it.
      *
      * Taken from the team's own capstone manuscript (Student Developer Project
      * Connection, STI College San Jose Del Monte, 2026): the purpose and
@@ -46,7 +58,7 @@ class HomeController extends Controller
      *
      * @return array{title: string, summary: string, purpose: list<string>, forClients: string, forStudents: string, developers: list<string>, program: string, school: string, adviser: string}
      */
-    protected function about(): array
+    protected function aboutUs(): array
     {
         return [
             'title' => 'Student Developer Project Connection',

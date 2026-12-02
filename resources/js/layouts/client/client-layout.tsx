@@ -50,6 +50,8 @@ type SharedProps = {
         role?: string | null;
         /** UserStatus value; "deactivated" confines the account to settings. */
         status?: string | null;
+        /** A student without a Description and skills yet (spec 2026-12-03). */
+        mustCompleteProfile?: boolean;
     };
     /** Unread MESSAGES (not threads), counted by Conversation::unreadMessageCountFor. */
     unreadMessages?: number;
@@ -138,6 +140,10 @@ const MUTED = 'color-mix(in srgb, var(--color-text) 45%, transparent)';
 const DEACTIVATED =
     'Unavailable while your account is deactivated. Settings is still open.';
 
+/** Why a destination is greyed out for a student whose profile is unfinished. */
+const INCOMPLETE_PROFILE =
+    'Complete your profile first: add your Description and at least one skill to unlock this.';
+
 /**
  * The signed-in shell for clients and students.
  *
@@ -161,6 +167,21 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
      */
     const isDeactivated = page.props.auth?.status === 'deactivated';
 
+    /*
+     * A student who has not filled in their Description and skills yet
+     * (spec 2026-12-03). Their profile and Settings stay open; everything
+     * else is drawn greyed out with the reason, and the server
+     * (RequireCompleteStudentProfile) holds the doors whatever is clicked.
+     */
+    const isProfileLocked =
+        !isDeactivated &&
+        isStudent &&
+        page.props.auth?.mustCompleteProfile === true;
+
+    /** Why the locked destinations are greyed out, if they are. */
+    const lockedBecause = isDeactivated ? DEACTIVATED : INCOMPLETE_PROFILE;
+    const isLocked = isDeactivated || isProfileLocked;
+
     /** Whether the open page is `path` or somewhere under it. */
     const currentPath = page.url.split('?')[0];
     const isAt = (path: string): boolean =>
@@ -171,9 +192,11 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
     /** Each role's own front door — the client module 403s a student. */
     const home = isDeactivated
         ? profileEdit.url()
-        : isStudent
-          ? dashboard.url(team.slug)
-          : clientDashboard.url(team.slug);
+        : isProfileLocked
+          ? studentProfileEdit.url(team.slug)
+          : isStudent
+            ? dashboard.url(team.slug)
+            : clientDashboard.url(team.slug);
 
     /*
      * The student links point at routes/student.php, never at the client
@@ -248,7 +271,7 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
     )
         .filter((item): item is NavItem => item !== null)
         .map((item) =>
-            isDeactivated ? { label: item.label, pending: DEACTIVATED } : item,
+            isLocked ? { label: item.label, pending: lockedBecause } : item,
         );
 
     return (
@@ -322,13 +345,13 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
                             <IconAction
                                 label="Messages"
                                 href={
-                                    isDeactivated
+                                    isLocked
                                         ? undefined
                                         : messagesIndex.url(team.slug)
                                 }
-                                pending={DEACTIVATED}
+                                pending={lockedBecause}
                                 badge={
-                                    isDeactivated
+                                    isLocked
                                         ? 0
                                         : (page.props.unreadMessages ?? 0)
                                 }
@@ -343,10 +366,10 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
                          * Everything else on this row is still a plain link.
                          */}
                         <span data-tour="icon-notifications" style={TOUR_SLOT}>
-                            {isDeactivated ? (
+                            {isLocked ? (
                                 <IconAction
                                     label="Notifications"
-                                    pending={DEACTIVATED}
+                                    pending={lockedBecause}
                                 >
                                     <BellIcon size={NAV_ICON} />
                                 </IconAction>
@@ -421,9 +444,9 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
 
             <AccountStatusBanner />
             <AccountSessionGuard />
-            {/* Calls happen in messages, which a deactivated account cannot open. */}
-            {!isDeactivated && <IncomingCallAlert />}
-            {!isDeactivated && user !== null && (
+            {/* Calls happen in messages, which a locked account cannot open. */}
+            {!isLocked && <IncomingCallAlert />}
+            {!isLocked && user !== null && (
                 <UnreadMessagesListener userId={user.id} />
             )}
             {isStudent && user !== null && (

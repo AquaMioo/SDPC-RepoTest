@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import {
     BriefcaseIcon,
     BuildingsIcon,
@@ -15,15 +15,14 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { Btn } from '@/components/sdpc/btn';
+import {
+    FADING_RULE,
+    LANDING_SHELL,
+    LandingFooter,
+    LandingNav,
+} from '@/components/sdpc/landing-chrome';
 import PublicLayout from '@/layouts/public-layout';
-import { legal, login, register } from '@/routes';
-import type { Auth } from '@/types';
-
-const SHELL: React.CSSProperties = {
-    maxWidth: 'clamp(1240px, 100vw - 320px, 1600px)',
-    margin: '0 auto',
-    padding: '0 clamp(16px, 4vw, 32px)',
-};
+import { login, register } from '@/routes';
 
 const MUTED = (pct: number) =>
     `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
@@ -37,28 +36,6 @@ const STAT_BAND: React.CSSProperties = {
     background: 'var(--color-bg)',
     boxShadow:
         'inset 0 1px 0 var(--color-divider), inset 0 -1px 0 var(--color-divider)',
-};
-
-/**
- * The Terms of Service and Privacy Policy links: set exactly like the "STI
- * College San Jose Del Monte" line beside them, with no chip and no underline.
- * The colour and its hover fade come from `data-quiet` (nocturne.css), since an
- * inline colour would shut :hover out.
- */
-const LEGAL_LINK: React.CSSProperties = {
-    fontSize: 13.5,
-    textDecoration: 'none',
-};
-
-const FOOTER_BAND: React.CSSProperties = {
-    background: 'var(--color-bg)',
-    boxShadow: 'inset 0 1px 0 var(--color-divider)',
-};
-
-const FADING_RULE: React.CSSProperties = {
-    height: 1,
-    background:
-        'linear-gradient(to right,transparent,var(--color-divider) 48px,var(--color-divider) calc(100% - 48px),transparent)',
 };
 
 type Stats = {
@@ -76,97 +53,26 @@ type TestimonialItem = {
     role: string | null;
 };
 
-/** The About Us section, from the team's capstone manuscript (HomeController::about). */
-type About = {
-    title: string;
-    summary: string;
-    purpose: string[];
-    forClients: string;
-    forStudents: string;
-    developers: string[];
-    program: string;
-    school: string;
-    adviser: string;
-};
-
 /**
  * The public landing page. Reachable signed out — it is the platform's shop
  * window, so it renders for guests and never redirects to login.
  *
  * Every figure comes from HomeController. Nothing here is written by hand.
+ * About Us is a page of its own (spec 2026-12-03), opened from the nav.
  */
 export default function Welcome({
     stats,
     testimonials,
-    about,
 }: {
     stats: Stats;
     testimonials: TestimonialItem[];
-    about: About;
 }) {
-    const home = usePage<{ auth?: Auth }>().props.auth?.home ?? null;
-
     return (
         <PublicLayout>
             <Head title="SDPC — Student Developer Project Connection" />
 
-            <div style={SHELL}>
-                <nav
-                    style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 28,
-                        padding: '22px 0',
-                    }}
-                >
-                    <span
-                        style={{
-                            fontFamily: 'var(--font-heading)',
-                            fontWeight: 600,
-                            fontSize: 20,
-                            letterSpacing: '-0.02em',
-                            color: 'var(--color-accent)',
-                            marginRight: 'auto',
-                        }}
-                    >
-                        SDPC
-                    </span>
-
-                    {/* Colour lives on a[data-nav] in nocturne.css, as in the
-                        signed-in header, where :hover can reach it. */}
-                    {/* Scrolls to the About Us section further down the page. */}
-                    <a
-                        href="#about"
-                        data-nav=""
-                        data-test="about-link"
-                        style={{
-                            padding: '4px 0',
-                            fontSize: 14,
-                            textDecoration: 'none',
-                            cursor: 'pointer',
-                        }}
-                    >
-                        About Us
-                    </a>
-
-                    {/* Signed in, "Log in" would end the session (the login
-                        screen does that on arrival), so it leads back into
-                        the person's own portal instead. */}
-                    {home ? (
-                        <Btn asChild variant="primary">
-                            <Link href={home}>Go to dashboard</Link>
-                        </Btn>
-                    ) : (
-                        <>
-                            <Btn asChild variant="ghost">
-                                <Link href={login.url()}>Log in</Link>
-                            </Btn>
-                            <Btn asChild variant="primary">
-                                <Link href={register.url()}>Sign up</Link>
-                            </Btn>
-                        </>
-                    )}
-                </nav>
+            <div style={LANDING_SHELL}>
+                <LandingNav />
 
                 <div style={FADING_RULE} />
 
@@ -458,275 +364,8 @@ export default function Welcome({
                 </div>
             )}
 
-            {/* ── about us ── */}
-            <AboutUs about={about} />
-
-            {/* ── footer ── */}
-            <div style={FOOTER_BAND}>
-                <div
-                    style={{
-                        maxWidth: 'clamp(1240px, 100vw - 320px, 1600px)',
-                        margin: '0 auto',
-                        padding: '26px clamp(16px, 4vw, 32px)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: 20,
-                    }}
-                >
-                    {/* No way into the admin console from here: it is reached
-                        only by typing /admin/login. */}
-                    <div style={{ marginRight: 'auto', fontSize: 13.5 }}>
-                        STI College San Jose Del Monte
-                    </div>
-
-                    {/* All four legal documents, read from the copy saved on
-                        Content Management. Wraps on a phone. */}
-                    <div
-                        style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            gap: '8px 20px',
-                        }}
-                    >
-                        {/* The same type as the school's name, with a subtle
-                            hover (owner, 2026-10-10). */}
-                        <a
-                            href={legal.url('terms-of-service')}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            data-test="legal-link"
-                            data-quiet
-                            style={LEGAL_LINK}
-                        >
-                            Terms of Service
-                        </a>
-                        <a
-                            href={legal.url('privacy-policy')}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            data-test="legal-link"
-                            data-quiet
-                            style={LEGAL_LINK}
-                        >
-                            Privacy Policy
-                        </a>
-                        <a
-                            href={legal.url('terms-of-use')}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            data-test="legal-link"
-                            data-quiet
-                            style={LEGAL_LINK}
-                        >
-                            Terms of Use
-                        </a>
-                        <a
-                            href={legal.url('user-agreement')}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            data-test="legal-link"
-                            data-quiet
-                            style={LEGAL_LINK}
-                        >
-                            User Agreement
-                        </a>
-                    </div>
-                </div>
-            </div>
+            <LandingFooter />
         </PublicLayout>
-    );
-}
-
-/**
- * What SDPC is for and who built it, opened by the nav's About Us link.
- *
- * Every line comes from HomeController::about, which takes it from the team's
- * capstone manuscript: the purpose, the four developers and the adviser.
- */
-function AboutUs({ about }: { about: About }) {
-    return (
-        <section
-            id="about"
-            data-test="about-us"
-            aria-labelledby="about-heading"
-            style={{
-                maxWidth: 'clamp(1240px, 100vw - 320px, 1600px)',
-                margin: '0 auto',
-                padding: '64px clamp(16px, 4vw, 32px) 72px',
-                scrollMarginTop: 24,
-            }}
-        >
-            <h3 id="about-heading" style={{ margin: '0 0 6px' }}>
-                About Us
-            </h3>
-            <p
-                style={{
-                    fontSize: 13.5,
-                    color: MUTED(55),
-                    margin: '0 0 22px',
-                }}
-            >
-                {about.title}
-            </p>
-
-            <p
-                style={{
-                    fontSize: 16,
-                    lineHeight: 1.6,
-                    maxWidth: '70ch',
-                    color: MUTED(72),
-                    margin: '0 0 28px',
-                    textWrap: 'pretty',
-                }}
-            >
-                {about.summary}
-            </p>
-
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                    gap: 20,
-                    marginBottom: 36,
-                }}
-            >
-                <AboutCard icon={<SparkleIcon />} title="Our purpose">
-                    <ul
-                        style={{
-                            margin: 0,
-                            paddingLeft: 18,
-                            display: 'grid',
-                            gap: 8,
-                        }}
-                    >
-                        {about.purpose.map((line) => (
-                            <li key={line}>{line}</li>
-                        ))}
-                    </ul>
-                </AboutCard>
-                <AboutCard icon={<BuildingsIcon />} title="For clients">
-                    <p style={{ margin: 0 }}>{about.forClients}</p>
-                </AboutCard>
-                <AboutCard
-                    icon={<StudentIcon />}
-                    title="For student developers"
-                >
-                    <p style={{ margin: 0 }}>{about.forStudents}</p>
-                </AboutCard>
-            </div>
-
-            <h4 style={{ margin: '0 0 6px' }}>The team behind SDPC</h4>
-            <p
-                style={{
-                    fontSize: 13.5,
-                    color: MUTED(55),
-                    margin: '0 0 18px',
-                }}
-            >
-                Built as a capstone project by {about.program} students of{' '}
-                {about.school}.
-            </p>
-
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                    gap: 14,
-                }}
-            >
-                {about.developers.map((name) => (
-                    <div
-                        key={name}
-                        data-test="about-developer"
-                        style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 12,
-                            padding: '14px 16px',
-                            borderRadius: 'var(--radius-md)',
-                            background: 'var(--color-surface)',
-                            boxShadow: 'var(--shadow-sm)',
-                        }}
-                    >
-                        <span
-                            style={{
-                                display: 'grid',
-                                placeItems: 'center',
-                                flex: 'none',
-                                width: 34,
-                                height: 34,
-                                borderRadius: '50%',
-                                color: 'var(--color-accent)',
-                                background:
-                                    'color-mix(in srgb, var(--color-accent) 14%, transparent)',
-                            }}
-                        >
-                            <UserIcon />
-                        </span>
-                        <div>
-                            <div style={{ fontSize: 14, fontWeight: 600 }}>
-                                {name}
-                            </div>
-                            <div style={{ fontSize: 12, color: MUTED(55) }}>
-                                Developer
-                            </div>
-                        </div>
-                    </div>
-                ))}
-            </div>
-
-            <p
-                style={{
-                    fontSize: 13.5,
-                    color: MUTED(60),
-                    margin: '18px 0 0',
-                }}
-            >
-                Capstone Project Adviser: {about.adviser}
-            </p>
-        </section>
-    );
-}
-
-function AboutCard({
-    icon,
-    title,
-    children,
-}: {
-    icon: ReactNode;
-    title: string;
-    children: ReactNode;
-}) {
-    return (
-        <div
-            style={{
-                padding: '20px 22px',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--color-surface)',
-                boxShadow: 'var(--shadow-sm)',
-                fontSize: 14,
-                lineHeight: 1.6,
-                color: MUTED(72),
-            }}
-        >
-            <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 9,
-                    marginBottom: 10,
-                    fontWeight: 600,
-                    color: 'var(--color-text)',
-                }}
-            >
-                <span style={{ color: 'var(--color-accent)', display: 'flex' }}>
-                    {icon}
-                </span>
-                {title}
-            </div>
-            {children}
-        </div>
     );
 }
 

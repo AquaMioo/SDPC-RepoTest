@@ -58,13 +58,36 @@ final class PendingCodeLogin
     }
 
     /**
+     * Whether the code step has outlived the code it waits on.
+     *
+     * Read off the session's own clock, like the resend countdown, so it says
+     * the same thing whether or not an email went out.
+     */
+    public static function hasExpired(): bool
+    {
+        $sentAt = (int) Session::get(self::SENT_AT_KEY, 0);
+
+        return now()->getTimestamp() - $sentAt > (int) config('otp.expires_after') * 60;
+    }
+
+    /**
      * What the sign in screen needs to show the code step, or null.
+     *
+     * An abandoned sign in whose code has expired is dropped here rather than
+     * shown again: the screen opens on the ordinary Log in form, not on a code
+     * box nothing can fill any more (spec 2026-12-03).
      *
      * @return array{email: string, codeLength: int, expiresAfter: int, secondsUntilResend: int}|null
      */
     public static function forView(): ?array
     {
         $email = self::email();
+
+        if ($email !== null && self::hasExpired()) {
+            self::forget();
+
+            return null;
+        }
 
         return $email === null ? null : [
             'email' => $email,

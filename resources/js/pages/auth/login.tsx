@@ -4,7 +4,7 @@ import {
     EyeIcon,
     EyeSlashIcon,
 } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import InputError from '@/components/input-error';
 import AccountSessionWarning from '@/components/sdpc/account-session-warning';
@@ -62,6 +62,30 @@ type Props = {
 const MUTED = 'color-mix(in srgb, var(--color-text) 55%, transparent)';
 
 /**
+ * Marks the tab that asked for a school-email code. sessionStorage lives and
+ * dies with the tab, so a code step started in a tab that was closed has no
+ * mark in the tab that opens the site again (spec 2026-12-03).
+ */
+const CODE_TAB_KEY = 'sdpc.login-code-tab';
+
+function markCodeTab(): void {
+    try {
+        window.sessionStorage.setItem(CODE_TAB_KEY, '1');
+    } catch {
+        /* Storage blocked: the code step simply carries on as before. */
+    }
+}
+
+/** Whether this tab asked for the code; true when storage cannot tell. */
+function isCodeTab(): boolean {
+    try {
+        return window.sessionStorage.getItem(CODE_TAB_KEY) === '1';
+    } catch {
+        return true;
+    }
+}
+
+/**
  * Log in — the one auth screen that carries the pitch beside the form.
  *
  * It brings its own shell rather than wearing AuthLayout's centred column, the
@@ -87,12 +111,34 @@ export default function Login({
     const [revealed, setRevealed] = useState(false);
 
     /*
+     * A code step this tab did not start was left behind in a tab that has
+     * since been closed. It is given up on the server and the card opens on
+     * the ordinary Log in form, never on the old code box (spec 2026-12-03).
+     */
+    const [abandoned, setAbandoned] = useState(
+        () => Boolean(loginCode) && !isCodeTab(),
+    );
+    const activeCode = abandoned ? null : loginCode;
+
+    useEffect(() => {
+        if (!abandoned) {
+            return;
+        }
+
+        router.delete(cancelLoginCode.url(), {
+            replace: true,
+            preserveScroll: true,
+            onFinish: () => setAbandoned(false),
+        });
+    }, [abandoned]);
+
+    /*
      * Students have no password (2026-09-20): they sign in with a code mailed
      * to their school address, or with a Google account bound in settings.
      * The card switches between that and the ordinary form rather than
      * showing both, and opens on the code while one is on its way.
      */
-    const [withCode, setWithCode] = useState(Boolean(loginCode));
+    const [withCode, setWithCode] = useState(Boolean(activeCode));
     const [codeEmail, setCodeEmail] = useState('');
     const [remember, setRemember] = useState(false);
 
@@ -182,13 +228,13 @@ export default function Login({
                         )}
 
                         {withCode ? (
-                            loginCode ? (
+                            activeCode ? (
                                 <EmailCodeEntry
-                                    email={loginCode.email}
-                                    codeLength={loginCode.codeLength}
-                                    expiresAfter={loginCode.expiresAfter}
+                                    email={activeCode.email}
+                                    codeLength={activeCode.codeLength}
+                                    expiresAfter={activeCode.expiresAfter}
                                     secondsUntilResend={
-                                        loginCode.secondsUntilResend
+                                        activeCode.secondsUntilResend
                                     }
                                     submitUrl={verifyLoginCode.url()}
                                     resendUrl={resendLoginCode.url()}
@@ -203,12 +249,12 @@ export default function Login({
                                                     color: 'var(--color-text)',
                                                 }}
                                             >
-                                                {loginCode.email}
+                                                {activeCode.email}
                                             </b>{' '}
                                             belongs to a student account, we
-                                            sent a {loginCode.codeLength}-digit
+                                            sent a {activeCode.codeLength}-digit
                                             code to it. It expires in{' '}
-                                            {loginCode.expiresAfter} minutes.
+                                            {activeCode.expiresAfter} minutes.
                                         </>
                                     }
                                     extraData={() => ({ remember })}
@@ -248,6 +294,7 @@ export default function Login({
                             ) : (
                                 <Form
                                     {...sendLoginCode.form()}
+                                    onBefore={markCodeTab}
                                     disableWhileProcessing
                                     style={{ display: 'contents' }}
                                 >

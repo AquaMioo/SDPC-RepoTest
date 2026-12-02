@@ -17,6 +17,8 @@ import type { Review } from '@/components/sdpc/ratings';
 import { Tag } from '@/components/sdpc/tag';
 import { Button } from '@/components/ui/button';
 import { useCurrentTeam } from '@/hooks/use-current-team';
+import { REVIEW_ACCEPT, REVIEW_REJECT } from '@/lib/application-review';
+import { update as applicationsUpdate } from '@/routes/applications';
 import { store as messagesStore } from '@/routes/messages';
 import { show as projectsShow } from '@/routes/projects';
 import { store as invitationsStore } from '@/routes/projects/invitations';
@@ -45,6 +47,16 @@ type Props = {
         availabilityNote: string | null;
         responseTimeHours: number | null;
         educationNote: string | null;
+        /** The schools the student saved on their own profile. */
+        educations: {
+            id: number;
+            school: string;
+            qualification: string | null;
+            years: string | null;
+            description: string | null;
+        }[];
+        /** The languages the student saved on their own profile. */
+        languages: { id: number; name: string; proficiencyLabel: string }[];
         portfolio: {
             id: number;
             title: string;
@@ -63,6 +75,13 @@ type Props = {
         statusLabel: string;
         isAccepted: boolean;
     }[];
+    /** The student's own applications to this business, still waiting for an answer. */
+    pendingApplications: {
+        id: number;
+        projectTitle: string;
+        projectSlug: string;
+        statusLabel: string;
+    }[];
     invitableProjects: { id: number; slug: string; title: string }[];
     canInvite: boolean;
     /** Every project slot the student's tier allows is in use. */
@@ -75,6 +94,7 @@ type Props = {
 export default function StudentProfile({
     student,
     existingApplications,
+    pendingApplications,
     invitableProjects,
     canInvite,
     isTaken,
@@ -82,6 +102,25 @@ export default function StudentProfile({
     reportCategories,
 }: Props) {
     const team = useCurrentTeam();
+    const [responding, setResponding] = useState<number | null>(null);
+
+    /*
+     * Accept or reject the student's own application — the same endpoint and
+     * the same two answers as the applicants screen (spec 2026-12-03).
+     */
+    const respond = (applicationId: number, status: 'accepted' | 'rejected') =>
+        router.patch(
+            applicationsUpdate.url({
+                current_team: team.slug,
+                application: applicationId,
+            }),
+            { status },
+            {
+                preserveScroll: true,
+                onStart: () => setResponding(applicationId),
+                onFinish: () => setResponding(null),
+            },
+        );
     const [projectId, setProjectId] = useState(
         invitableProjects[0]?.id.toString() ?? '',
     );
@@ -182,6 +221,114 @@ export default function StudentProfile({
                                     <Tag key={skill.name} variant="accent">
                                         {skill.name}
                                     </Tag>
+                                ))}
+                            </div>
+                        </Panel>
+                    )}
+
+                    {/*
+                     * What the student saved under Education and Languages on
+                     * their own profile (spec 2026-12-03): the enrolment the
+                     * recruit filters read, then every school they attended.
+                     */}
+                    {(student.school !== null ||
+                        student.course !== null ||
+                        student.yearLevel !== null ||
+                        student.educations.length > 0) && (
+                        <Panel
+                            padding="lg"
+                            gap="lg"
+                            data-test="student-education"
+                        >
+                            <h6 className="m-0">Education</h6>
+
+                            {(student.school !== null ||
+                                student.course !== null ||
+                                student.yearLevel !== null) && (
+                                <dl className="m-0 grid gap-x-6 gap-y-2 text-[12.5px] sm:grid-cols-3">
+                                    <div>
+                                        <dt className="text-muted-foreground">
+                                            School
+                                        </dt>
+                                        <dd className="m-0">
+                                            {student.school ?? '—'}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-muted-foreground">
+                                            Course
+                                        </dt>
+                                        <dd className="m-0">
+                                            {student.course ?? '—'}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-muted-foreground">
+                                            Year level
+                                        </dt>
+                                        <dd className="m-0">
+                                            {student.yearLevel
+                                                ? `Year ${student.yearLevel}`
+                                                : '—'}
+                                        </dd>
+                                    </div>
+                                </dl>
+                            )}
+
+                            {student.educations.length > 0 && (
+                                <div className="flex flex-col gap-3">
+                                    <PanelKicker>Schools attended</PanelKicker>
+                                    {student.educations.map((education) => (
+                                        <div
+                                            key={education.id}
+                                            data-test="student-education-entry"
+                                            className="flex flex-col gap-0.5 border-t border-[var(--color-divider)] pt-3 first-of-type:border-0 first-of-type:pt-0"
+                                        >
+                                            <span className="text-[13.5px] font-medium">
+                                                {education.school}
+                                            </span>
+                                            {education.qualification && (
+                                                <span className="text-[12.5px] text-primary">
+                                                    {education.qualification}
+                                                </span>
+                                            )}
+                                            {education.years && (
+                                                <span className="text-[11.5px] text-muted-foreground">
+                                                    {education.years}
+                                                </span>
+                                            )}
+                                            {education.description && (
+                                                <p className="m-0 text-[12.5px] leading-relaxed text-muted-foreground">
+                                                    {education.description}
+                                                </p>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </Panel>
+                    )}
+
+                    {student.languages.length > 0 && (
+                        <Panel
+                            padding="lg"
+                            gap="lg"
+                            data-test="student-languages"
+                        >
+                            <h6 className="m-0">Languages</h6>
+                            <div className="flex flex-col gap-1.5">
+                                {student.languages.map((language) => (
+                                    <div
+                                        key={language.id}
+                                        className="text-[12.5px]"
+                                    >
+                                        <span className="font-medium">
+                                            {language.name}:
+                                        </span>{' '}
+                                        <span className="text-muted-foreground">
+                                            {language.proficiencyLabel}
+                                        </span>
+                                    </div>
                                 ))}
                             </div>
                         </Panel>
@@ -290,101 +437,174 @@ export default function StudentProfile({
                                         >
                                             {application.statusLabel}
                                         </Tag>
-                                        {/* The invitation is the introduction,
-                                            so a thread can open from here. */}
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() =>
-                                                message(application.projectId)
-                                            }
-                                        >
-                                            Message
-                                        </Button>
+                                        {/* Messaging opens once both sides
+                                            have agreed (spec 2026-12-03). */}
+                                        {application.isAccepted && (
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() =>
+                                                    message(
+                                                        application.projectId,
+                                                    )
+                                                }
+                                            >
+                                                Message
+                                            </Button>
+                                        )}
                                     </div>
                                 ))}
                             </div>
                         </Panel>
                     )}
 
-                    <Panel padding="lg" gap="lg">
-                        <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <h6 className="m-0">Invite to a project</h6>
-                                <Tag
-                                    variant={
-                                        capacity.atCapacity
-                                            ? 'outline'
-                                            : 'accent'
-                                    }
-                                    data-test="student-capacity"
-                                >
-                                    {capacity.label} · {capacity.active}/
-                                    {capacity.max} active
-                                </Tag>
+                    {/*
+                     * An applicant is answered, not invited (spec 2026-12-03):
+                     * while their application waits on this business the
+                     * invitation is replaced by its Accept and Reject, and the
+                     * server refuses an invitation too (InviteStudentRequest).
+                     */}
+                    {pendingApplications.length > 0 ? (
+                        <Panel
+                            padding="lg"
+                            gap="lg"
+                            data-test="review-application"
+                        >
+                            <div>
+                                <h6 className="m-0">Review application</h6>
+                                <p className="m-0 text-[12.5px] text-muted-foreground">
+                                    {student.name} applied to your posting.
+                                    Accept to start the agreement, or reject the
+                                    application.
+                                </p>
                             </div>
-                            <p className="m-0 text-[12.5px] text-muted-foreground">
-                                An invitation puts {student.name} on the
-                                posting's applicant list and opens a thread you
-                                can message them in.
-                            </p>
-                        </div>
 
-                        {!canInvite ? (
-                            <p className="m-0 text-[12.5px] text-muted-foreground">
-                                Your business needs to be verified before you
-                                can invite students.
-                            </p>
-                        ) : isTaken ? (
-                            <p className="m-0 text-[12.5px] text-muted-foreground">
-                                {student.name} is at full capacity:{' '}
-                                {capacity.label}, {capacity.active}/
-                                {capacity.max} active{' '}
-                                {capacity.max === 1 ? 'project' : 'projects'}.
-                                They can accept an invitation once one of their
-                                projects is completed.
-                            </p>
-                        ) : invitableProjects.length === 0 ? (
-                            <p className="m-0 text-[12.5px] text-muted-foreground">
-                                {existingApplications.length > 0
-                                    ? 'You have invited them to every posting you have open.'
-                                    : 'You have no open postings to invite them to yet.'}
-                            </p>
-                        ) : (
-                            <div className="flex flex-wrap items-center gap-2">
-                                <select
-                                    className="input"
-                                    value={projectId}
-                                    onChange={(e) =>
-                                        setProjectId(e.target.value)
-                                    }
+                            {pendingApplications.map((application) => (
+                                <div
+                                    key={application.id}
+                                    data-test="review-application-row"
+                                    className="flex flex-wrap items-center gap-3"
                                 >
-                                    {invitableProjects.map((project) => (
-                                        <option
-                                            key={project.id}
-                                            value={project.id}
-                                        >
-                                            {project.title}
-                                        </option>
-                                    ))}
-                                </select>
-                                <Button
-                                    disabled={invite.processing}
-                                    onClick={sendInvitation}
-                                >
-                                    {invite.processing
-                                        ? 'Inviting…'
-                                        : 'Send invitation'}
-                                </Button>
+                                    <Link
+                                        href={projectsShow.url({
+                                            current_team: team.slug,
+                                            project: application.projectSlug,
+                                        })}
+                                        className="mr-auto text-[13.5px] hover:underline"
+                                    >
+                                        {application.projectTitle}
+                                    </Link>
+                                    <Tag variant="neutral">
+                                        {application.statusLabel}
+                                    </Tag>
+                                    <Button
+                                        size="sm"
+                                        className={REVIEW_ACCEPT}
+                                        disabled={responding !== null}
+                                        data-test="review-application-accept"
+                                        onClick={() =>
+                                            respond(application.id, 'accepted')
+                                        }
+                                    >
+                                        Accept
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className={REVIEW_REJECT}
+                                        disabled={responding !== null}
+                                        data-test="review-application-reject"
+                                        onClick={() =>
+                                            respond(application.id, 'rejected')
+                                        }
+                                    >
+                                        Reject
+                                    </Button>
+                                </div>
+                            ))}
+                        </Panel>
+                    ) : (
+                        <Panel padding="lg" gap="lg">
+                            <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h6 className="m-0">Invite to a project</h6>
+                                    <Tag
+                                        variant={
+                                            capacity.atCapacity
+                                                ? 'outline'
+                                                : 'accent'
+                                        }
+                                        data-test="student-capacity"
+                                    >
+                                        {capacity.label} · {capacity.active}/
+                                        {capacity.max} active
+                                    </Tag>
+                                </div>
+                                <p className="m-0 text-[12.5px] text-muted-foreground">
+                                    An invitation puts {student.name} on the
+                                    posting's applicant list and opens a thread
+                                    you can message them in.
+                                </p>
                             </div>
-                        )}
 
-                        {invite.errors.user_id && (
-                            <p className="m-0 text-[12.5px] text-destructive">
-                                {invite.errors.user_id}
-                            </p>
-                        )}
-                    </Panel>
+                            {!canInvite ? (
+                                <p className="m-0 text-[12.5px] text-muted-foreground">
+                                    Your business needs to be verified before
+                                    you can invite students.
+                                </p>
+                            ) : isTaken ? (
+                                <p className="m-0 text-[12.5px] text-muted-foreground">
+                                    {student.name} is at full capacity:{' '}
+                                    {capacity.label}, {capacity.active}/
+                                    {capacity.max} active{' '}
+                                    {capacity.max === 1
+                                        ? 'project'
+                                        : 'projects'}
+                                    . They can accept an invitation once one of
+                                    their projects is completed.
+                                </p>
+                            ) : invitableProjects.length === 0 ? (
+                                <p className="m-0 text-[12.5px] text-muted-foreground">
+                                    {existingApplications.length > 0
+                                        ? 'You have invited them to every posting you have open.'
+                                        : 'You have no open postings to invite them to yet.'}
+                                </p>
+                            ) : (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <select
+                                        className="input"
+                                        value={projectId}
+                                        onChange={(e) =>
+                                            setProjectId(e.target.value)
+                                        }
+                                    >
+                                        {invitableProjects.map((project) => (
+                                            <option
+                                                key={project.id}
+                                                value={project.id}
+                                            >
+                                                {project.title}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <Button
+                                        disabled={invite.processing}
+                                        onClick={sendInvitation}
+                                    >
+                                        {invite.processing
+                                            ? 'Inviting…'
+                                            : 'Send invitation'}
+                                    </Button>
+                                </div>
+                            )}
+
+                            {invite.errors.user_id && (
+                                <p className="m-0 text-[12.5px] text-destructive">
+                                    {invite.errors.user_id}
+                                </p>
+                            )}
+                        </Panel>
+                    )}
                 </div>
 
                 <aside className="sticky top-[88px] flex flex-col gap-4">

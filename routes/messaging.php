@@ -76,4 +76,5 @@ Route::prefix('{current_team}')
         Route::patch('meetings/{meeting}/leave', [MeetingController::class, 'leave'])->name('meetings.leave');
         Route::patch('meetings/{meeting}/end', [MeetingController::class, 'end'])->name('meetings.end');
         Route::patch('meetings/{meeting}/reschedule', [MeetingController::class, 'reschedule'])->name('meetings.reschedule');
+        Route::patch('meetings/{meeting}/cancel', [MeetingController::class, 'cancel'])->name('meetings.cancel');
     });

@@ -66,6 +66,23 @@ class StudentCodeLoginController extends Controller
             return to_route('login');
         }
 
+        /*
+         * The code step outlived its code. Start the sign in over from the
+         * Log in form instead of leaving the box on screen; the session's own
+         * clock decides, so this says nothing about whether the address has
+         * an account.
+         */
+        if (PendingCodeLogin::hasExpired()) {
+            PendingCodeLogin::forget();
+
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('That code has expired. Enter your school email again to get a new one.'),
+            ]);
+
+            return to_route('login');
+        }
+
         $request->validate(['code' => ['required', 'string']]);
 
         $result = $this->passwords->check($email, OneTimePasswordPurpose::Login, (string) $request->input('code'));

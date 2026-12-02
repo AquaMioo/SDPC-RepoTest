@@ -1,5 +1,8 @@
 import { Head, useForm } from '@inertiajs/react';
 import {
+    CheckCircleIcon,
+    CircleIcon,
+    LockKeyIcon,
     MapPinIcon,
     PencilSimpleIcon,
     PlusIcon,
@@ -90,6 +93,11 @@ type Props = {
     maximumSkills: number;
     photoLimits: { megabytes: number; pixels: number };
     isVerifiedStudent: boolean;
+    /**
+     * The two sections every student fills in before the rest of SDPC opens
+     * (spec 2026-12-03), each true once done. Null once the profile is complete.
+     */
+    requiredSections: { description: boolean; skills: boolean } | null;
 };
 
 /**
@@ -110,8 +118,11 @@ export default function StudentProfilePage({
     maximumSkills,
     photoLimits,
     isVerifiedStudent,
+    requiredSections,
 }: Props) {
     const [photoOpen, setPhotoOpen] = useState(false);
+    /* The Description card edits in place; the checklist can open it too. */
+    const [descriptionEditing, setDescriptionEditing] = useState(false);
     const [accountOpen, setAccountOpen] = useState(false);
     const [skillsOpen, setSkillsOpen] = useState(false);
     /* School, course and year level — the three filterable columns. */
@@ -167,6 +178,22 @@ export default function StudentProfilePage({
                     padding: '24px clamp(16px, 4vw, 32px) 72px',
                 }}
             >
+                {requiredSections !== null && (
+                    <RequiredSections
+                        sections={requiredSections}
+                        onWriteDescription={() => {
+                            setDescriptionEditing(true);
+                            document
+                                .getElementById('profile-description')
+                                ?.scrollIntoView({
+                                    behavior: 'smooth',
+                                    block: 'center',
+                                });
+                        }}
+                        onAddSkills={() => setSkillsOpen(true)}
+                    />
+                )}
+
                 <Panel
                     style={{
                         padding: 20,
@@ -415,6 +442,8 @@ export default function StudentProfilePage({
                             editable={editable}
                             headline={profile.headline}
                             biography={profile.biography}
+                            editing={descriptionEditing}
+                            onEditingChange={setDescriptionEditing}
                         />
 
                         <Panel
@@ -594,13 +623,17 @@ function DescriptionCard({
     editable,
     headline,
     biography,
+    editing,
+    onEditingChange,
 }: {
     editable: boolean;
     headline: string | null;
     biography: string | null;
+    /** Held by the page, so the required-sections checklist can open it too. */
+    editing: boolean;
+    onEditingChange: (editing: boolean) => void;
 }) {
     const team = useCurrentTeam();
-    const [editing, setEditing] = useState(false);
 
     const form = useForm({
         headline: headline ?? '',
@@ -608,21 +641,27 @@ function DescriptionCard({
     });
 
     const start = () => {
-        /* Always from what is saved, not from an abandoned edit. */
+        form.clearErrors();
+        onEditingChange(true);
+    };
+
+    /* Back to what is saved, so the next edit never starts from an abandoned one. */
+    const cancel = () => {
         form.setData({ headline: headline ?? '', biography: biography ?? '' });
         form.clearErrors();
-        setEditing(true);
+        onEditingChange(false);
     };
 
     const save = () =>
         form.patch(profileUpdate.url(team.slug), {
             preserveScroll: true,
-            onSuccess: () => setEditing(false),
+            onSuccess: () => onEditingChange(false),
         });
 
     return (
         <Panel
-            style={{ padding: 20, gap: 12 }}
+            id="profile-description"
+            style={{ padding: 20, gap: 12, scrollMarginTop: 90 }}
             className="profile-card"
             data-editing={editing ? '' : undefined}
         >
@@ -690,7 +729,7 @@ function DescriptionCard({
                             type="button"
                             variant="ghost"
                             disabled={form.processing}
-                            onClick={() => setEditing(false)}
+                            onClick={cancel}
                         >
                             Cancel
                         </Btn>
@@ -739,6 +778,155 @@ function DescriptionCard({
                     )}
                 </>
             )}
+        </Panel>
+    );
+}
+
+/**
+ * What stands between a student and the rest of SDPC (spec 2026-12-03): the
+ * Description and at least one skill. Shown above the profile until both are
+ * saved; saving the second unlocks every page at once, with no refresh.
+ */
+function RequiredSections({
+    sections,
+    onWriteDescription,
+    onAddSkills,
+}: {
+    sections: { description: boolean; skills: boolean };
+    onWriteDescription: () => void;
+    onAddSkills: () => void;
+}) {
+    const remaining = [sections.description, sections.skills].filter(
+        (done) => !done,
+    ).length;
+
+    const items = [
+        {
+            key: 'description',
+            done: sections.description,
+            title: 'Description',
+            body: 'Tell clients what you build, who you build it for and how you work. Write it in the "About you" box of the Description card.',
+            action: 'Write your Description',
+            onClick: onWriteDescription,
+        },
+        {
+            key: 'skills',
+            done: sections.skills,
+            title: 'Skills',
+            body: 'Add at least one skill you can work with, such as a language, framework or tool. Clients are matched to you by these.',
+            action: 'Add your skills',
+            onClick: onAddSkills,
+        },
+    ];
+
+    return (
+        <Panel
+            data-test="required-profile-sections"
+            style={{
+                padding: 20,
+                gap: 14,
+                marginBottom: 16,
+                border: '1px solid color-mix(in srgb, var(--color-accent) 45%, transparent)',
+                background:
+                    'color-mix(in srgb, var(--color-accent) 7%, var(--color-surface))',
+            }}
+        >
+            <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                <LockKeyIcon
+                    size={22}
+                    style={{ color: 'var(--color-accent)', flex: 'none' }}
+                />
+                <div>
+                    <h5 style={{ margin: 0 }}>
+                        Complete your profile to unlock SDPC
+                    </h5>
+                    <p
+                        style={{
+                            margin: '4px 0 0',
+                            fontSize: 13,
+                            lineHeight: 1.6,
+                            color: MUTED(70),
+                        }}
+                    >
+                        Clients read your profile before they work with you, so
+                        these two sections are required. Until they are saved,
+                        Dashboard, Get Client, Project Management, Agreement,
+                        Team, Messages and Notifications stay locked. Settings
+                        is always open, and you can log out from there.
+                    </p>
+                </div>
+            </div>
+
+            <div style={{ display: 'grid', gap: 10 }}>
+                {items.map((item) => (
+                    <div
+                        key={item.key}
+                        data-test={`required-section-${item.key}`}
+                        data-done={item.done ? '' : undefined}
+                        style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            gap: 12,
+                            padding: '12px 14px',
+                            borderRadius: 'var(--radius-md)',
+                            background: 'var(--color-surface)',
+                        }}
+                    >
+                        {item.done ? (
+                            <CheckCircleIcon
+                                size={20}
+                                weight="fill"
+                                aria-label="Done"
+                                style={{ color: 'var(--color-accent)' }}
+                            />
+                        ) : (
+                            <CircleIcon
+                                size={20}
+                                aria-label="Not done yet"
+                                style={{ color: MUTED(45) }}
+                            />
+                        )}
+                        <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                            <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                                {item.title}
+                                {item.done && (
+                                    <span
+                                        style={{
+                                            marginLeft: 8,
+                                            fontSize: 12,
+                                            fontWeight: 400,
+                                            color: 'var(--color-accent)',
+                                        }}
+                                    >
+                                        Done
+                                    </span>
+                                )}
+                            </div>
+                            <div
+                                style={{
+                                    fontSize: 12.5,
+                                    lineHeight: 1.55,
+                                    color: MUTED(65),
+                                }}
+                            >
+                                {item.body}
+                            </div>
+                        </div>
+                        {!item.done && (
+                            <Btn variant="primary" onClick={item.onClick}>
+                                {item.action}
+                            </Btn>
+                        )}
+                    </div>
+                ))}
+            </div>
+
+            <span style={{ fontSize: 12, color: MUTED(60) }}>
+                {remaining === 1
+                    ? 'One section left. Save it and everything unlocks right away.'
+                    : 'Two sections left. Save both and everything unlocks right away.'}
+            </span>
         </Panel>
     );
 }

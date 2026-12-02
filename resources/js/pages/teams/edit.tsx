@@ -95,6 +95,18 @@ export default function TeamEdit({
      * team has an ongoing project: the server refuses, so the button says why.
      */
     const isBuilding = (background.buildingTeamIds ?? []).includes(team.id);
+    /*
+     * Members this viewer has already voted to remove. A second yes is
+     * refused by the server, so the button says so instead of opening the
+     * vote again.
+     */
+    const alreadyVotedOn = new Set(
+        (background.removalVotes ?? [])
+            .filter(
+                (vote) => vote.teamSlug === team.slug && vote.viewerHasVoted,
+            )
+            .map((vote) => vote.targetId),
+    );
     const viewerId = usePage<{ auth?: { user?: { id: number } | null } }>()
         .props.auth?.user?.id;
     const [cancelInvitationDialogOpen, setCancelInvitationDialogOpen] =
@@ -120,6 +132,14 @@ export default function TeamEdit({
     const confirmRemoveMember = (member: TeamMember) => {
         if (isBuilding) {
             toast.warning(ONGOING_PROJECT_WARNING);
+
+            return;
+        }
+
+        if (alreadyVotedOn.has(member.id)) {
+            toast.info(
+                `You already voted to remove ${member.name}. The rest of the team votes on the Team page.`,
+            );
 
             return;
         }
@@ -399,7 +419,11 @@ export default function TeamEdit({
                                                         </TooltipTrigger>
                                                         <TooltipContent>
                                                             <p>
-                                                                Vote to remove
+                                                                {alreadyVotedOn.has(
+                                                                    member.id,
+                                                                )
+                                                                    ? 'You voted to remove'
+                                                                    : 'Vote to remove'}
                                                             </p>
                                                         </TooltipContent>
                                                     </Tooltip>

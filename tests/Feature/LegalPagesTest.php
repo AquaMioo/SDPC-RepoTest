@@ -96,7 +96,8 @@ class LegalPagesTest extends TestCase
          */
         $slugs = [];
 
-        foreach (['resources/js/pages/welcome.tsx', 'resources/js/pages/auth/register.tsx'] as $file) {
+        /* The landing page's footer (shared with About Us) lives in landing-chrome.tsx. */
+        foreach (['resources/js/components/sdpc/landing-chrome.tsx', 'resources/js/pages/auth/register.tsx'] as $file) {
             preg_match_all(
                 "/legal\.url\(\s*'([a-z-]+)'/",
                 (string) file_get_contents(base_path($file)),

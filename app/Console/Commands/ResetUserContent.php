@@ -142,6 +142,9 @@ class ResetUserContent extends Command
 
             DB::table('users')->whereIn('id', $peopleIds)->update(['avatar_path' => null]);
 
+            /* With the profiles gone, every student has a Description and skills to fill in again. */
+            DB::table('users')->whereIn('id', $peopleIds)->update(['has_completed_profile' => false]);
+
             $this->returnStudentsToTheirOwnTeams();
         });
 

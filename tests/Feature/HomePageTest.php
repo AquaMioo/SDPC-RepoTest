@@ -31,9 +31,9 @@ class HomePageTest extends TestCase
 
     public function test_about_us_describes_the_system_and_the_team_behind_it(): void
     {
-        $this->get(route('home'))->assertInertia(
+        $this->get(route('about'))->assertOk()->assertInertia(
             fn (AssertableInertia $page) => $page
-                ->component('welcome')
+                ->component('about')
                 ->where('about.title', 'Student Developer Project Connection')
                 ->where('about.summary', fn (string $summary): bool => str_contains($summary, 'connects tertiary students')
                     && str_contains($summary, 'local businesses'))
@@ -50,12 +50,36 @@ class HomePageTest extends TestCase
         );
     }
 
-    public function test_the_about_us_link_leads_to_the_section(): void
+    public function test_about_us_opens_a_page_of_its_own_rather_than_a_landing_page_section(): void
     {
-        $page = (string) file_get_contents(resource_path('js/pages/welcome.tsx'));
+        $this->get(route('home'))->assertInertia(
+            fn (AssertableInertia $page) => $page
+                ->component('welcome')
+                ->missing('about')
+        );
 
-        $this->assertStringContainsString('href="#about"', $page);
-        $this->assertStringContainsString('id="about"', $page);
+        $nav = (string) file_get_contents(resource_path('js/components/sdpc/landing-chrome.tsx'));
+        $landing = (string) file_get_contents(resource_path('js/pages/welcome.tsx'));
+
+        $this->assertStringContainsString('href={about.url()}', $nav);
+        $this->assertStringContainsString('<LandingNav />', $landing);
+        $this->assertStringNotContainsString('#about', $landing);
+        $this->assertStringNotContainsString('id="about"', $landing);
+    }
+
+    public function test_about_us_is_public_and_shows_the_same_content_signed_in(): void
+    {
+        $this->get('/about')->assertOk();
+
+        $this->actingAs(User::factory()->student()->create())
+            ->get(route('about'))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->component('about')->has('about.developers', 4));
+    }
+
+    public function test_no_team_can_take_the_about_slug(): void
+    {
+        $this->assertContains('about', Team::RESERVED_SLUGS);
     }
 
     public function test_a_brand_new_platform_reports_zeroes_rather_than_invented_figures(): void

@@ -91,6 +91,21 @@ class UserFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'role' => UserRole::Student,
+            /*
+             * A working student: the platform is open to them. Tests about the
+             * mandatory profile (spec 2026-12-03) use incompleteProfile().
+             */
+            'has_completed_profile' => true,
+        ]);
+    }
+
+    /**
+     * Indicate that the student has not filled in their Description and skills yet.
+     */
+    public function incompleteProfile(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'has_completed_profile' => false,
         ]);
     }
 

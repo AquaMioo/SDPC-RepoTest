@@ -114,7 +114,8 @@ class TeamMemberController extends Controller
      * vote, nobody votes on themselves, and nobody votes twice.
      *
      * The leader can be voted out too (since 2026-11-30): the team passes to
-     * the next member in join order rather than being left without one.
+     * the remaining member with the highest role rather than being left
+     * without one.
      *
      * Answers back to wherever the vote was cast — the Team page's vote panel
      * or the team window — and says a refusal in a toast on either.

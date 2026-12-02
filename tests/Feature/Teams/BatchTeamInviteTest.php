@@ -10,6 +10,7 @@ use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Models\Application;
 use App\Models\Project;
+use App\Models\Skill;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Teams\AddedToTeam;
@@ -97,6 +98,18 @@ class BatchTeamInviteTest extends TestCase
 
         $student = User::query()->where('email', 'ana.reyes@sti.edu.ph')->sole();
         $this->assertAuthenticatedAs($student);
+
+        /*
+         * A new account fills in its Description and skills first (spec
+         * 2026-12-03): until then the team is behind the profile.
+         */
+        $this->get(route('teams.edit', ['team' => $team->slug]))
+            ->assertRedirect(route('student.profile.edit', ['current_team' => $team->slug]));
+
+        $this->patch(route('student.profile.update', ['current_team' => $team->slug]), [
+            'biography' => 'Programmer on the team, building the inventory module.',
+            'skills' => [Skill::factory()->create(['name' => 'Laravel'])->name],
+        ])->assertSessionHasNoErrors();
 
         $this->get(route('dashboard', ['current_team' => $team->slug]))->assertOk();
         $this->get(route('student.board.index', ['current_team' => $team->slug]))->assertOk();

@@ -10,6 +10,7 @@ use App\Rules\NotDisposableEmail;
 use App\Rules\SchoolEmailAddress;
 use App\Rules\UnclaimedTeamRole;
 use App\Support\PersonName;
+use App\Support\StudentTier;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -27,7 +28,9 @@ use Illuminate\Validation\Validator;
  * - no address twice in the batch, not the Project Manager's own, not anyone
  *   already on the team, never a client's or an administrator's account;
  * - an existing student must be free to join (JoinTeam::refusal: not on
- *   another team, not leading one others joined, not tied to a project);
+ *   another team, not leading one others joined, not tied to a project, the
+ *   same tier as the team); a new account is Tier I, so a Tier II team
+ *   cannot create one;
  * - at most three rows, and never more than the team's open seats, so the
  *   team stays within Team::MAX_MEMBERS (four, the Project Manager included);
  * - a role, when picked, is Programmer, System Analyst or Quality Assurance
@@ -98,6 +101,13 @@ class BatchAddTeamMembersRequest extends FormRequest
                     $existing = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
 
                     if ($existing === null) {
+                        /* A new account starts at Tier I, so it never joins a Tier II team. */
+                        $refusal = $joinTeam->tierRefusal($team, StudentTier::TIER_ONE);
+
+                        if ($refusal !== null) {
+                            $validator->errors()->add("members.{$index}.email", $refusal);
+                        }
+
                         continue;
                     }
 

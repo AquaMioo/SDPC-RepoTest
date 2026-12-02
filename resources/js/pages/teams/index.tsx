@@ -507,7 +507,7 @@ function RemovalVoteCard({ vote }: { vote: RemovalVote }) {
                 <span className="text-sm text-muted-foreground">
                     Your teammates are voting on this.
                 </span>
-            ) : vote.viewerHasVoted ? (
+            ) : !vote.viewerCanVote ? (
                 <Badge variant="outline" data-test="removal-vote-cast">
                     You voted to remove
                 </Badge>
@@ -522,15 +522,22 @@ function RemovalVoteCard({ vote }: { vote: RemovalVote }) {
                     >
                         Reject
                     </Button>
-                    <Button
-                        variant="destructive"
-                        size="sm"
-                        disabled={processing}
-                        data-test="removal-vote-approve"
-                        onClick={() => cast(true)}
-                    >
-                        Approve removal
-                    </Button>
+                    {/*
+                     * A yes cannot pass while the team has an ongoing project
+                     * (VoteToRemoveMember refuses it), so it is not offered;
+                     * a no still closes the vote.
+                     */}
+                    {!vote.teamIsBuilding && (
+                        <Button
+                            variant="destructive"
+                            size="sm"
+                            disabled={processing}
+                            data-test="removal-vote-approve"
+                            onClick={() => cast(true)}
+                        >
+                            Approve removal
+                        </Button>
+                    )}
                 </div>
             )}
         </div>

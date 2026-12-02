@@ -1,0 +1,169 @@
+<?php
+
+namespace Tests\Feature\Teams;
+
+use App\Enums\StudentTeamRole;
+use App\Enums\TeamRole;
+use App\Models\ProjectRating;
+use App\Models\Team;
+use App\Models\TeamInvitation;
+use App\Models\User;
+use App\Support\StudentTier;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Tests\TestCase;
+
+/**
+ * Tier I and Tier II students never share a team (spec 2026-12-03).
+ *
+ * A Tier I team invites only Tier I students and a Tier II team only Tier II.
+ * The rule is held on the server at every door — sending an invitation,
+ * accepting one, and the batch invite for both existing and new accounts —
+ * so a request made straight to the endpoint cannot get round it.
+ */
+class TierSeparatedTeamsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Notification::fake();
+    }
+
+    public function test_a_tier_two_team_cannot_invite_a_tier_one_student(): void
+    {
+        $leader = $this->tierTwo();
+        $newcomer = User::factory()->student()->create();
+
+        $this->actingAs($leader)
+            ->post(route('teams.invitations.store', $leader->currentTeam), [
+                'email' => $newcomer->email,
+                'role' => StudentTeamRole::Programmer->value,
+            ])
+            ->assertSessionHasErrors([
+                'email' => "{$newcomer->name} is Tier I, but your team is Tier II. Tier I and Tier II students cannot be on the same team, so you can only invite Tier II students.",
+            ]);
+
+        $this->assertDatabaseCount('team_invitations', 0);
+    }
+
+    public function test_a_tier_one_team_cannot_invite_a_tier_two_student(): void
+    {
+        $leader = User::factory()->student()->create();
+        $veteran = $this->tierTwo();
+
+        $this->actingAs($leader)
+            ->post(route('teams.invitations.store', $leader->currentTeam), [
+                'email' => $veteran->email,
+                'role' => StudentTeamRole::Programmer->value,
+            ])
+            ->assertSessionHasErrors('email');
+
+        $this->assertDatabaseCount('team_invitations', 0);
+    }
+
+    public function test_students_of_the_same_tier_are_invited_as_before(): void
+    {
+        $leader = $this->tierTwo();
+        $peer = $this->tierTwo();
+
+        $this->actingAs($leader)
+            ->post(route('teams.invitations.store', $leader->currentTeam), [
+                'email' => $peer->email,
+                'role' => StudentTeamRole::Programmer->value,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('team_invitations', ['email' => $peer->email]);
+    }
+
+    public function test_accepting_an_invitation_across_tiers_is_refused_with_a_reason(): void
+    {
+        $leader = $this->tierTwo();
+        $newcomer = User::factory()->student()->create();
+
+        /* Written straight to the table, as if sent before the rule or by hand. */
+        $invitation = $this->inviteDirectly($leader->currentTeam, $leader, $newcomer);
+
+        $this->actingAs($newcomer)
+            ->post(route('invitations.accept', $invitation))
+            ->assertSessionHasErrors([
+                'invitation' => "You are Tier I, but \"{$leader->currentTeam->name}\" is a Tier II team. Tier I and Tier II students cannot be on the same team, so you can only join a Tier I team.",
+            ]);
+
+        $this->assertFalse($newcomer->fresh()->belongsToTeam($leader->currentTeam));
+        $this->assertNull($invitation->fresh()->accepted_at);
+    }
+
+    public function test_the_batch_invite_refuses_an_existing_student_of_the_other_tier(): void
+    {
+        $leader = User::factory()->student()->approved()->create();
+        $veteran = $this->tierTwo(['email' => 'veteran@sti.edu.ph']);
+
+        $this->actingAs($leader)
+            ->post(route('teams.members.batch', ['team' => $leader->currentTeam->slug]), ['members' => [
+                ['first_name' => 'Vera', 'last_name' => 'Tan', 'email' => $veteran->email, 'role' => null],
+            ]])
+            ->assertSessionHasErrors('members.0.email');
+
+        $this->assertFalse($veteran->fresh()->belongsToTeam($leader->currentTeam));
+    }
+
+    public function test_a_tier_two_team_cannot_create_new_accounts_through_the_batch_invite(): void
+    {
+        $leader = $this->tierTwo();
+
+        $this->actingAs($leader)
+            ->post(route('teams.members.batch', ['team' => $leader->currentTeam->slug]), ['members' => [
+                ['first_name' => 'Nina', 'last_name' => 'Cruz', 'email' => 'nina.cruz@sti.edu.ph', 'role' => null],
+            ]])
+            ->assertSessionHasErrors([
+                'members.0.email' => 'A new account starts at Tier I, but your team is Tier II. Tier I and Tier II students cannot be on the same team, so you can only add Tier II students.',
+            ]);
+
+        $this->assertDatabaseMissing('users', ['email' => 'nina.cruz@sti.edu.ph']);
+    }
+
+    public function test_a_tier_one_team_still_creates_new_accounts_through_the_batch_invite(): void
+    {
+        $leader = User::factory()->student()->approved()->create();
+
+        $this->actingAs($leader)
+            ->post(route('teams.members.batch', ['team' => $leader->currentTeam->slug]), ['members' => [
+                ['first_name' => 'Nina', 'last_name' => 'Cruz', 'email' => 'nina.cruz@sti.edu.ph', 'role' => null],
+            ]])
+            ->assertSessionHasNoErrors();
+
+        $this->assertTrue(User::query()->where('email', 'nina.cruz@sti.edu.ph')->sole()->belongsToTeam($leader->currentTeam));
+    }
+
+    /**
+     * A student with one genuinely completed project, so Tier II.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function tierTwo(array $attributes = []): User
+    {
+        $student = User::factory()->student()->approved()->create($attributes);
+
+        ProjectRating::factory()->create(['student_id' => $student->id]);
+
+        $this->assertSame(StudentTier::TIER_TWO, StudentTier::tier($student));
+
+        return $student;
+    }
+
+    private function inviteDirectly(Team $team, User $leader, User $invitee): TeamInvitation
+    {
+        return TeamInvitation::query()->create([
+            'team_id' => $team->id,
+            'email' => $invitee->email,
+            'role' => TeamRole::Member,
+            'team_role' => StudentTeamRole::Programmer,
+            'invited_by' => $leader->id,
+            'expires_at' => now()->addDays(3),
+        ]);
+    }
+}

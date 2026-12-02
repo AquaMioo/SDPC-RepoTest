@@ -118,6 +118,16 @@ class Application extends Model
     }
 
     /**
+     * Determine if this one is the client's to decide: a student applied and
+     * the business has not accepted or rejected them yet.
+     */
+    public function awaitsClientDecision(): bool
+    {
+        return $this->source !== ApplicationSource::Invited
+            && $this->status->isActionable();
+    }
+
+    /**
      * Get the contract this application produced.
      *
      * Drafted the moment the client accepts, which is why an accepted

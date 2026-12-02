@@ -18,7 +18,6 @@ import {
 import { PaymentDueDialog } from '@/components/agreements/payment-due-dialog';
 import InputError from '@/components/input-error';
 import { Btn } from '@/components/sdpc/btn';
-import { Input } from '@/components/sdpc/input';
 import { Panel, PanelDivider, PanelKicker } from '@/components/sdpc/panel';
 import { Tag } from '@/components/sdpc/tag';
 import WarningNotice from '@/components/sdpc/warning-notice';
@@ -48,6 +47,30 @@ import type { Addendum, AddendumPayment } from '@/types/agreements';
 
 const MUTED = (pct: number) =>
     `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
+
+/** "Signing as" reads as a caption, the way a field's label does. */
+const SIGNING_AS_LABEL: React.CSSProperties = {
+    display: 'block',
+    fontSize: 12,
+    marginBottom: 5,
+    color: 'color-mix(in srgb, var(--color-text) 70%, transparent)',
+};
+
+/**
+ * The signatory's account name as a fixed value (spec 2026-12-03): no border
+ * to suggest an input, no hover or focus, nothing to click or select.
+ */
+const SIGNING_AS: React.CSSProperties = {
+    padding: '7px 10px',
+    fontSize: 14,
+    fontWeight: 500,
+    color: 'var(--color-text)',
+    background: 'color-mix(in srgb, var(--color-text) 5%, transparent)',
+    borderRadius: 'var(--radius-md)',
+    cursor: 'default',
+    userSelect: 'none',
+    pointerEvents: 'none',
+};
 
 const TAG_VARIANT: Record<
     string,
@@ -416,17 +439,25 @@ function SigningPanel({ addendum, args }: { addendum: Addendum; args: Args }) {
                             className="field"
                             style={{ maxWidth: 320, flex: 1 }}
                         >
-                            <label htmlFor="addendum-signed-name">
+                            <span
+                                id="addendum-signed-name-label"
+                                style={SIGNING_AS_LABEL}
+                            >
                                 Signing as
-                            </label>
-                            <Input
+                            </span>
+                            {/*
+                             * A fixed value, not a field (spec 2026-12-03): no
+                             * hover, no focus, nothing to click or select.
+                             */}
+                            <div
                                 id="addendum-signed-name"
-                                value={accountName}
-                                readOnly
-                                aria-readonly="true"
+                                role="note"
+                                aria-labelledby="addendum-signed-name-label"
                                 data-test="addendum-signature-account-name"
-                                aria-invalid={Boolean(signingError)}
-                            />
+                                style={SIGNING_AS}
+                            >
+                                {accountName}
+                            </div>
                             <span
                                 style={{
                                     marginTop: 4,

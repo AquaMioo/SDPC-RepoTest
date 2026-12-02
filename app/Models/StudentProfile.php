@@ -85,6 +85,25 @@ class StudentProfile extends Model
     }
 
     /**
+     * Whether the profile holds the two sections every student must fill in.
+     *
+     * The Description (the "About you" paragraphs) and at least one skill
+     * (spec 2026-12-03). User::syncProfileCompletion() records the answer.
+     */
+    public function isComplete(): bool
+    {
+        return $this->hasDescription() && $this->skills()->exists();
+    }
+
+    /**
+     * Whether the Description card has been written.
+     */
+    public function hasDescription(): bool
+    {
+        return trim((string) $this->biography) !== '';
+    }
+
+    /**
      * Get the student the profile describes.
      *
      * @return BelongsTo<User, $this>

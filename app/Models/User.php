@@ -49,6 +49,8 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
+ * @property bool $has_completed_onboarding
+ * @property bool $has_completed_profile
  * @property string|null $remember_token
  * @property int|null $current_team_id
  * @property Carbon|null $created_at
@@ -96,6 +98,8 @@ class User extends Authenticatable implements PasskeyUser
         'status' => UserStatus::Pending->value,
         /* The first-login walkthrough is still to come (owner, 2026-10-18). */
         'has_completed_onboarding' => false,
+        /* A student's Description and skills are still to come (spec 2026-12-03). */
+        'has_completed_profile' => false,
     ];
 
     /**
@@ -115,6 +119,7 @@ class User extends Authenticatable implements PasskeyUser
             'last_seen_at' => 'datetime',
             'gcash_number' => 'encrypted',
             'has_completed_onboarding' => 'boolean',
+            'has_completed_profile' => 'boolean',
         ];
     }
 
@@ -158,6 +163,45 @@ class User extends Authenticatable implements PasskeyUser
     public function isDeactivated(): bool
     {
         return $this->status->confinesToSettings();
+    }
+
+    /**
+     * Determine if the student still has to complete their profile.
+     *
+     * A student needs a Description and at least one skill before the rest
+     * of the platform opens (spec 2026-12-03): until then only their profile
+     * and Settings are reachable (RequireCompleteStudentProfile) and no
+     * notification reaches them (SuppressNotificationsUntilProfileComplete).
+     */
+    public function mustCompleteProfile(): bool
+    {
+        return $this->isStudent() && ! $this->has_completed_profile;
+    }
+
+    /**
+     * Record whether the student's profile now holds both required sections.
+     *
+     * Called whenever the profile is saved, so finishing it unlocks the
+     * platform on the very next response, and emptying it locks it again.
+     *
+     * @return bool Whether the profile is complete.
+     */
+    public function syncProfileCompletion(): bool
+    {
+        if (! $this->isStudent()) {
+            return false;
+        }
+
+        $complete = StudentProfile::query()
+            ->where('user_id', $this->id)
+            ->first()
+            ?->isComplete() ?? false;
+
+        if ($this->has_completed_profile !== $complete) {
+            $this->forceFill(['has_completed_profile' => $complete])->save();
+        }
+
+        return $complete;
     }
 
     /**

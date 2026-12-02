@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Database\Factories\MeetingFactory;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,6 +28,9 @@ use Illuminate\Support\Str;
  * @property Carbon|null $scheduled_at
  * @property Carbon|null $started_at
  * @property Carbon|null $ended_at
+ * @property Carbon|null $cancelled_at
+ * @property int|null $cancelled_by
+ * @property-read User|null $canceller
  * @property-read Collection<int, MeetingAttendee> $attendees
  */
 class Meeting extends Model
@@ -57,6 +61,17 @@ class Meeting extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * Get who cancelled the call; null when the platform did, because its
+     * project was completed.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function canceller(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
     }
 
     /**
@@ -103,6 +118,54 @@ class Meeting extends Model
             ->whereNull('ended_at')
             ->where('scheduled_at', '>=', now()->subHour())
             ->orderBy('scheduled_at');
+    }
+
+    /**
+     * Booked calls the thread lists: still upcoming, or called off.
+     *
+     * A cancelled call stays on the thread, marked Cancelled, until the time
+     * it was booked for has passed (the same hour of grace as upcoming()), so
+     * everyone in the conversation sees it was called off rather than watch
+     * it disappear (spec 2026-12-03).
+     *
+     * @param  Builder<$this>  $query
+     */
+    #[Scope]
+    protected function listedOnThread(Builder $query): void
+    {
+        $query->whereNotNull('scheduled_at')
+            ->whereNull('started_at')
+            ->where(fn (Builder $state) => $state->whereNull('ended_at')->orWhereNotNull('cancelled_at'))
+            ->where('scheduled_at', '>=', now()->subHour())
+            ->orderBy('scheduled_at');
+    }
+
+    /**
+     * Whether the call was cancelled before anybody joined it.
+     */
+    public function isCancelled(): bool
+    {
+        return $this->cancelled_at !== null;
+    }
+
+    /**
+     * Call off every booked call nobody has joined yet on the given threads.
+     *
+     * Completing a project archives its conversation (spec 2026-12-02), and a
+     * call still booked there is closed with it (spec 2026-12-03): marked
+     * cancelled by nobody — the platform did it — and ended, so nothing offers
+     * to join it again.
+     *
+     * @param  Builder<Conversation>|list<int>  $conversations
+     */
+    public static function cancelBookedOn(Builder|array $conversations, CarbonInterface $at): int
+    {
+        return static::query()
+            ->whereIn('conversation_id', $conversations instanceof Builder ? (clone $conversations)->select('conversations.id') : $conversations)
+            ->whereNotNull('scheduled_at')
+            ->whereNull('started_at')
+            ->whereNull('ended_at')
+            ->update(['cancelled_at' => $at, 'cancelled_by' => null, 'ended_at' => $at]);
     }
 
     /**
@@ -217,6 +280,7 @@ class Meeting extends Model
             'scheduled_at' => 'datetime',
             'started_at' => 'datetime',
             'ended_at' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
 }

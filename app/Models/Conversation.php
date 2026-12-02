@@ -260,11 +260,18 @@ class Conversation extends Model
      */
     public static function archiveForCompletedProject(int $projectId, array $studentIds, CarbonInterface $at): void
     {
-        static::query()
+        $threads = static::query()
             ->where('project_id', $projectId)
-            ->whereIn('user_id', $studentIds)
-            ->whereNull('archived_at')
-            ->update(['archived_at' => $at]);
+            ->whereIn('user_id', $studentIds);
+
+        (clone $threads)->whereNull('archived_at')->update(['archived_at' => $at]);
+
+        /*
+         * A completed project keeps no call on its calendar (spec 2026-12-03):
+         * every call still booked on these threads is cancelled with them, so
+         * the archived thread shows it as Cancelled and nobody can join it.
+         */
+        Meeting::cancelBookedOn($threads, $at);
     }
 
     /**

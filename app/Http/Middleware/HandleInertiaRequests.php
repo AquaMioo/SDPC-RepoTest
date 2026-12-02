@@ -62,6 +62,14 @@ class HandleInertiaRequests extends Middleware
                  * to the public landing page.
                  */
                 'home' => fn (): ?string => $user === null ? null : AuthHome::for($user),
+                /*
+                 * A student who has not filled in their Description and skills
+                 * yet (spec 2026-12-03). The header greys out everything but
+                 * their profile and Settings; RequireCompleteStudentProfile is
+                 * what actually holds the doors. Closured so a save that just
+                 * completed the profile unlocks the header on that response.
+                 */
+                'mustCompleteProfile' => fn (): bool => (bool) $user?->mustCompleteProfile(),
             ],
             /*
              * The header's chat badge: how many MESSAGES are unread, not how
@@ -76,7 +84,7 @@ class HandleInertiaRequests extends Middleware
              * the inbox draws (visibleTo), so the number never includes a
              * line the screen could not account for.
              */
-            'unreadMessages' => fn (): int => $user === null
+            'unreadMessages' => fn (): int => $user === null || $user->mustCompleteProfile()
                 ? 0
                 : Conversation::unreadMessageCountFor($user),
             /*
@@ -84,7 +92,10 @@ class HandleInertiaRequests extends Middleware
              * chat icon does. Closured so the count is not queried on a
              * partial reload that never draws the header.
              */
-            'unreadNotifications' => fn (): int => $user?->unreadNotifications()->count() ?? 0,
+            /* Nothing pings a student whose profile is unfinished (spec 2026-12-03). */
+            'unreadNotifications' => fn (): int => $user === null || $user->mustCompleteProfile()
+                ? 0
+                : $user->unreadNotifications()->count(),
             /*
              * The rows behind the bell's menu, so it can open without a
              * request of its own. Six because the menu shows five and the
@@ -97,7 +108,7 @@ class HandleInertiaRequests extends Middleware
             'recentNotifications' => function () use ($user): array {
                 $team = $user?->currentTeam;
 
-                if ($user === null || $team === null) {
+                if ($user === null || $team === null || $user->mustCompleteProfile()) {
                     return [];
                 }
 

@@ -36,7 +36,8 @@ use Throwable;
  * vote is open while at least one current member has said yes.
  *
  * The leader can be voted out too (since 2026-11-30). The team then passes to
- * the next member in join order (PassTeamLeadership) and carries on as it is.
+ * the remaining member with the highest role (PassTeamLeadership, by
+ * ChooseTeamRepresentative's hierarchy) and carries on as it is.
  *
  * The other voters are told when a vote opens (RemovalVoteStarted, in the
  * bell), and those same rows are rewritten with the result when it ends.

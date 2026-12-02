@@ -22,14 +22,18 @@ enum StudentTeamRole: string
 
     /**
      * The title a person reads.
+     *
+     * "Specialist" belongs to the programmer, not to quality assurance (spec
+     * 2026-12-03). Only the labels changed: the stored values stay as they
+     * are, so every existing membership and invitation reads the new titles.
      */
     public function label(): string
     {
         return match ($this) {
             self::ProjectManager => 'Project Manager',
-            self::Programmer => 'Programmer',
+            self::Programmer => 'Programmer Specialist',
             self::SystemAnalyst => 'System Analyst',
-            self::QualityAssuranceSpecialist => 'Quality Assurance Specialist',
+            self::QualityAssuranceSpecialist => 'Quality Assurance',
         };
     }
 

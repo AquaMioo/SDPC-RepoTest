@@ -86,7 +86,7 @@ class RepresentativeAppealTest extends TestCase
                 ->where('representativeAppeals.0.representativeName', $leader->name)
                 ->where('representativeAppeals.0.submittedBy', $programmer->name)
                 ->where('representativeAppeals.0.candidate.name', $programmer->name)
-                ->where('representativeAppeals.0.candidate.role', 'Programmer')
+                ->where('representativeAppeals.0.candidate.role', 'Programmer Specialist')
                 ->where('representativeAppeals.0.canDecide', true));
     }
 

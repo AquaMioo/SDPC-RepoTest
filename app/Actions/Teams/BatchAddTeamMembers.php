@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Notifications\Teams\AddedToTeam;
 use App\Services\Verification\SchoolEmailVerifier;
 use App\Support\PersonName;
+use App\Support\StudentTier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -78,6 +79,13 @@ class BatchAddTeamMembers
                 }
 
                 $existing = User::query()->whereRaw('LOWER(email) = ?', [$email])->lockForUpdate()->first();
+
+                /* A new account starts at Tier I; Tier I and Tier II never share a team. */
+                $tierRefusal = $existing === null ? $this->joinTeam->tierRefusal($team, StudentTier::TIER_ONE) : null;
+
+                if ($tierRefusal !== null) {
+                    throw ValidationException::withMessages(["members.{$index}.email" => $tierRefusal]);
+                }
 
                 $added[] = $existing === null
                     ? ['user' => $this->provision($team, $row, $email, $role), 'newAccount' => true]

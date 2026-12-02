@@ -22,6 +22,8 @@ createInertiaApp({
     layout: (name) => {
         switch (true) {
             case name === 'welcome':
+            /* About Us is public too and brings PublicLayout, like the landing page. */
+            case name === 'about':
             /*
              * The legal documents are public and bring PublicLayout with them,
              * the same way the landing page does. Without this case they fall

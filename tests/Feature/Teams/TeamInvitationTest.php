@@ -254,7 +254,7 @@ class TeamInvitationTest extends TestCase
         );
 
         $this->assertSame(
-            ['Project Manager', 'Programmer', 'System Analyst', 'Quality Assurance Specialist'],
+            ['Project Manager', 'Programmer Specialist', 'System Analyst', 'Quality Assurance'],
             array_column(StudentTeamRole::options(), 'label'),
         );
 

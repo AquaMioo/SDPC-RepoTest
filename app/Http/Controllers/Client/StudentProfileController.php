@@ -9,6 +9,8 @@ use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\Application;
 use App\Models\Project;
+use App\Models\StudentEducation;
+use App\Models\StudentLanguage;
 use App\Models\StudentPortfolioItem;
 use App\Models\Team;
 use App\Models\User;
@@ -30,12 +32,14 @@ class StudentProfileController extends Controller
 
         abort_if($profile === null, 404);
 
-        $profile->load(['school', 'course', 'skills', 'portfolioItems.skills']);
+        $profile->load(['school', 'course', 'skills', 'portfolioItems.skills', 'educations.course', 'languages']);
 
         $links = $user->applications()
             ->whereHas('project', fn ($query) => $query->withoutTrashed()->where('team_id', $request->user()->current_team_id))
             ->with('project:id,slug,title')
             ->get();
+
+        $awaitingDecision = $links->filter(fn (Application $application): bool => $application->awaitsClientDecision());
 
         /* Every client sees every student; tiers only cap a student's active projects. */
         $capacity = StudentTier::summary($user);
@@ -68,6 +72,29 @@ class StudentProfileController extends Controller
                 'responseTimeHours' => $profile->response_time_hours,
                 'educationNote' => $profile->education_note,
                 /*
+                 * What the student saved on their own profile: the schools they
+                 * went to and the languages they work in (spec 2026-12-03). The
+                 * client's view used to show neither.
+                 */
+                'educations' => $profile->educations
+                    ->map(fn (StudentEducation $education): array => [
+                        'id' => $education->id,
+                        'school' => $education->school,
+                        'qualification' => $education->displayQualification(),
+                        'years' => $education->displayYears(),
+                        'description' => $education->description,
+                    ])
+                    ->values()
+                    ->all(),
+                'languages' => $profile->languages
+                    ->map(fn (StudentLanguage $language): array => [
+                        'id' => $language->id,
+                        'name' => $language->name,
+                        'proficiencyLabel' => $language->proficiency->label(),
+                    ])
+                    ->values()
+                    ->all(),
+                /*
                  * Student Background History. This is the evidence a client
                  * reads before hiring, and until the student module could
                  * write it there was nothing here but a single link.
@@ -94,6 +121,19 @@ class StudentProfileController extends Controller
                 'status' => $application->status->value,
                 'statusLabel' => $application->status->label(),
                 'isAccepted' => $application->status === ApplicationStatus::Accepted,
+            ])->values(),
+
+            /*
+             * The student's own applications still waiting on this business
+             * (spec 2026-12-03). While there is one, the screen offers Accept
+             * and Reject for it instead of an invitation — the same answer the
+             * applicants screen gives — and InviteStudentRequest refuses one.
+             */
+            'pendingApplications' => $awaitingDecision->map(fn (Application $application): array => [
+                'id' => $application->id,
+                'projectTitle' => $application->project->title,
+                'projectSlug' => $application->project->slug,
+                'statusLabel' => $application->status->label(),
             ])->values(),
 
             /*

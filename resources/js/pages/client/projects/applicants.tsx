@@ -6,8 +6,8 @@ import { Tag } from '@/components/sdpc/tag';
 import UserAvatar from '@/components/sdpc/user-avatar';
 import { Button } from '@/components/ui/button';
 import { useCurrentTeam } from '@/hooks/use-current-team';
+import { REVIEW_ACCEPT, REVIEW_REJECT } from '@/lib/application-review';
 import { update as applicationsUpdate } from '@/routes/applications';
-import { store as messagesStore } from '@/routes/messages';
 import { show as studentsShow } from '@/routes/students';
 
 type Applicant = {
@@ -41,13 +41,6 @@ type Props = {
 
 export default function Applicants({ project, applications }: Props) {
     const team = useCurrentTeam();
-
-    /** Opens the thread for this posting and student, creating it if needed. */
-    const message = (application: Applicant) =>
-        router.post(messagesStore.url(team.slug), {
-            project_id: project.id,
-            user_id: application.student.id,
-        });
 
     const respond = (application: Applicant, status: string) => {
         router.patch(
@@ -172,30 +165,14 @@ export default function Applicants({ project, applications }: Props) {
                                     </>
                                 )}
 
-                                <div className="flex flex-wrap gap-2">
-                                    {/* Available whatever the status: a
-                                        rejection is often worth a sentence. */}
-                                    <Button
-                                        variant="outline"
-                                        onClick={() => message(application)}
-                                    >
-                                        Message
-                                    </Button>
-                                </div>
-
+                                {/*
+                                 * Accept and Reject only (spec 2026-12-03).
+                                 * Messaging opens once both sides have agreed
+                                 * (Conversation::isOpenForChat), so there is
+                                 * no Message here, and no Shortlist step.
+                                 */}
                                 {application.isActionable && (
                                     <div className="flex flex-wrap gap-2">
-                                        <Button
-                                            variant="secondary"
-                                            onClick={() =>
-                                                respond(
-                                                    application,
-                                                    'shortlisted',
-                                                )
-                                            }
-                                        >
-                                            Shortlist
-                                        </Button>
                                         {/*
                                          * No Accept on an invitation this
                                          * business sent: inviting already
@@ -204,6 +181,7 @@ export default function Applicants({ project, applications }: Props) {
                                          */}
                                         {!application.awaitsStudentDecision && (
                                             <Button
+                                                className={REVIEW_ACCEPT}
                                                 onClick={() =>
                                                     respond(
                                                         application,
@@ -215,7 +193,16 @@ export default function Applicants({ project, applications }: Props) {
                                             </Button>
                                         )}
                                         <Button
-                                            variant="ghost"
+                                            variant={
+                                                application.awaitsStudentDecision
+                                                    ? 'ghost'
+                                                    : 'outline'
+                                            }
+                                            className={
+                                                application.awaitsStudentDecision
+                                                    ? undefined
+                                                    : REVIEW_REJECT
+                                            }
                                             onClick={() =>
                                                 respond(application, 'rejected')
                                             }

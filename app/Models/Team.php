@@ -55,6 +55,7 @@ class Team extends Model
      * @var list<string>
      */
     public const RESERVED_SLUGS = [
+        'about',
         'admin',
         'api',
         'auth',

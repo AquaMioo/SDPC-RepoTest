@@ -24,12 +24,14 @@ Before planning or editing, find the row whose globs match the file's path and r
 | .env.example, railway-start.sh | .ai/rules/general.md |
 | resources/js/** | .ai/rules/js.md |
 | resources/js/layouts/client/** | .ai/rules/layouts-client.md |
+| app/Listeners/** | .ai/rules/listeners.md |
 | tests/Feature/Matching/** | .ai/rules/matching.md |
 | app/Actions/Messaging/**, app/Http/Controllers/Messaging/ConversationController.php, app/Http/Controllers/Messaging/MeetingController.php, app/Http/Controllers/Messaging/ConversationMemberController.php | .ai/rules/messaging.md |
 | database/migrations/** | .ai/rules/migrations.md |
 | app/Models/Conversation.php, app/Models/Agreement.php, app/Models/User.php | .ai/rules/models.md |
 | app/Actions/Notifications/** | .ai/rules/notifications.md |
 | resources/js/pages/agreements/** | .ai/rules/pages-agreements.md |
+| resources/js/pages/auth/** | .ai/rules/pages-auth.md |
 | resources/js/pages/** | .ai/rules/pages.md |
 | app/Services/Payments/** | .ai/rules/payments.md |
 | app/Policies/ProjectPolicy.php, app/Policies/AgreementPolicy.php | .ai/rules/policies.md |

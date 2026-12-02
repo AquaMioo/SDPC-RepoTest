@@ -253,13 +253,25 @@ class ConversationController extends Controller
                 /* Shown under the name (owner, 2026-10-09). */
                 'counterpartDeactivated' => $this->counterpartIsDeactivated($active, $user),
                 'project' => $active->project->title,
-                /* Booked calls nobody has joined yet, soonest first. */
-                'meetings' => $active->meetings()->upcoming()->get()
+                /*
+                 * Booked calls nobody has joined yet, soonest first, plus the
+                 * ones called off (spec 2026-12-03): those read Cancelled, with
+                 * who cancelled them — or that the project was completed — and
+                 * offer nothing to join, move or cancel.
+                 */
+                'meetings' => $active->meetings()->listedOnThread()->with('canceller')->get()
                     ->map(fn (Meeting $meeting) => [
                         'id' => $meeting->id,
                         'scheduledAt' => $meeting->scheduled_at?->toIso8601String(),
                         'scheduledFor' => $meeting->scheduled_at?->diffForHumans(),
                         'isMine' => $meeting->created_by === $user->id,
+                        'isCancelled' => $meeting->isCancelled(),
+                        'cancelledBy' => match (true) {
+                            ! $meeting->isCancelled() => null,
+                            $meeting->cancelled_by === null => null,
+                            $meeting->cancelled_by === $user->id => __('you'),
+                            default => $meeting->canceller?->name ?? __('a former participant'),
+                        },
                     ])->values()->all(),
                 /* A call running now, so anybody who missed the ring can join. */
                 'call' => $this->callInProgress($active),

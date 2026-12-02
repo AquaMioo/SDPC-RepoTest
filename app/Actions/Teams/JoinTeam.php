@@ -9,6 +9,7 @@ use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Notifications\Teams\InviteeJoinedAnotherTeam;
+use App\Support\StudentTier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -164,7 +165,48 @@ class JoinTeam
             }
         }
 
-        return null;
+        return $joining === null ? null : $this->tierRefusal($joining, StudentTier::tier($user), $user, $toThemselves);
+    }
+
+    /**
+     * Why a student of this tier cannot be on the team, or null when the tiers match.
+     *
+     * Tier I and Tier II students never share a team (spec 2026-12-03): a Tier I
+     * team invites only Tier I students and a Tier II team only Tier II. Every
+     * door onto a team asks this — sending an invitation, accepting one, and
+     * the batch invite — so it cannot be got round by a direct request. The
+     * team's tier is its other members' (StudentTier::tier, each counted on
+     * their own completed projects).
+     *
+     * @param  User|null  $student  The student joining; null for an account the batch invite is about to create (always Tier I).
+     * @param  bool  $toThemselves  Word it for the student rather than for whoever is inviting them.
+     */
+    public function tierRefusal(Team $team, int $tier, ?User $student = null, bool $toThemselves = false): ?string
+    {
+        $mismatch = $team->members()
+            ->when($student !== null, fn ($members) => $members->where('users.id', '!=', $student->id))
+            ->get()
+            ->map(fn (User $member): int => StudentTier::tier($member))
+            ->first(fn (int $memberTier): bool => $memberTier !== $tier);
+
+        if ($mismatch === null) {
+            return null;
+        }
+
+        $words = [
+            'name' => $student?->name ?? __('A new account'),
+            'tier' => StudentTier::label($tier),
+            'team' => $team->name,
+            'other' => StudentTier::label($mismatch),
+        ];
+
+        if ($toThemselves) {
+            return __('You are :tier, but ":team" is a :other team. Tier I and Tier II students cannot be on the same team, so you can only join a :tier team.', $words);
+        }
+
+        return $student === null
+            ? __('A new account starts at Tier I, but your team is :other. Tier I and Tier II students cannot be on the same team, so you can only add :other students.', $words)
+            : __(':name is :tier, but your team is :other. Tier I and Tier II students cannot be on the same team, so you can only invite :other students.', $words);
     }
 
     /**

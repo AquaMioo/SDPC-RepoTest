@@ -490,6 +490,14 @@ class PresentNotification
                 ]),
                 $this->conversationUrl($data, $team),
             ],
+            'meeting.cancelled' => [
+                __(':sender cancelled a call', ['sender' => $this->text($data, 'sender_name') ?? __('Somebody')]),
+                __('About :project. The call on :when will not take place.', [
+                    'project' => $project ?? __('your project'),
+                    'when' => $this->moment($data, 'scheduled_at') ?? __('the booked date'),
+                ]),
+                $this->conversationUrl($data, $team),
+            ],
             'account.access_blocked' => [
                 __('Someone tried to sign in to your account'),
                 __(':device was blocked because you were using the account. If it was not you, change your password.', [

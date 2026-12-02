@@ -38,6 +38,9 @@ class StudentProfileController extends Controller
     {
         $profile = $this->profileFor($request->user());
 
+        /* The profile is the source of truth for the lock; re-read it on every visit. */
+        $request->user()->syncProfileCompletion();
+
         $profile->load([
             'skills',
             'portfolioItems.skills',
@@ -86,6 +89,14 @@ class StudentProfileController extends Controller
 
                 'skills' => $profile->skills->pluck('name')->values()->all(),
             ],
+            /*
+             * The two sections every student must fill in before the rest of
+             * the platform opens (spec 2026-12-03). Null once they have.
+             */
+            'requiredSections' => $request->user()->mustCompleteProfile() ? [
+                'description' => $profile->hasDescription(),
+                'skills' => $profile->skills->isNotEmpty(),
+            ] : null,
             'educations' => $profile->educations
                 ->map(fn (StudentEducation $education): array => [
                     'id' => $education->id,
@@ -182,6 +193,24 @@ class StudentProfileController extends Controller
                 );
             }
         });
+
+        /*
+         * The Description and skills are what unlock the platform (spec
+         * 2026-12-03). Recorded on every save, so the next response already
+         * carries the open navigation — no refresh, no administrator.
+         */
+        $user = $request->user();
+        $wasLocked = $user->mustCompleteProfile();
+        $isComplete = $user->syncProfileCompletion();
+
+        if ($wasLocked && $isComplete) {
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Your profile is complete. Everything on SDPC is unlocked now.'),
+            ]);
+
+            return back();
+        }
 
         return back()->with('success', 'Profile saved.');
     }

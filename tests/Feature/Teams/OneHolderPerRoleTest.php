@@ -279,9 +279,9 @@ class OneHolderPerRoleTest extends TestCase
                     return true;
                 })
                 ->where('availableRoles', [
-                    ['value' => 'programmer', 'label' => 'Programmer'],
+                    ['value' => 'programmer', 'label' => 'Programmer Specialist'],
                     ['value' => 'system_analyst', 'label' => 'System Analyst'],
-                    ['value' => 'quality_assurance_specialist', 'label' => 'Quality Assurance Specialist'],
+                    ['value' => 'quality_assurance_specialist', 'label' => 'Quality Assurance'],
                 ])
                 ->where('isProjectManager', true)
                 ->etc());
