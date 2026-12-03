@@ -121,26 +121,6 @@ class Meeting extends Model
     }
 
     /**
-     * Booked calls the thread lists: still upcoming, or called off.
-     *
-     * A cancelled call stays on the thread, marked Cancelled, until the time
-     * it was booked for has passed (the same hour of grace as upcoming()), so
-     * everyone in the conversation sees it was called off rather than watch
-     * it disappear (spec 2026-12-03).
-     *
-     * @param  Builder<$this>  $query
-     */
-    #[Scope]
-    protected function listedOnThread(Builder $query): void
-    {
-        $query->whereNotNull('scheduled_at')
-            ->whereNull('started_at')
-            ->where(fn (Builder $state) => $state->whereNull('ended_at')->orWhereNotNull('cancelled_at'))
-            ->where('scheduled_at', '>=', now()->subHour())
-            ->orderBy('scheduled_at');
-    }
-
-    /**
      * Whether the call was cancelled before anybody joined it.
      */
     public function isCancelled(): bool

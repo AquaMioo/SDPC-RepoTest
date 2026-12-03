@@ -2,6 +2,7 @@
 
 namespace App\Actions\Messaging;
 
+use App\Events\MeetingCancelled;
 use App\Events\MeetingScheduled;
 use App\Events\MeetingStarted;
 use App\Models\Meeting;
@@ -27,14 +28,17 @@ class AnnounceMeeting
     /**
      * A booked meeting and a ringing one are different events, because they
      * ask different things of whoever receives them: one is a note in a diary,
-     * the other is a phone ringing.
+     * the other is a phone ringing. A call that was called off is a third:
+     * the thread shows it for a moment and drops it from the list.
      */
     public function handle(Meeting $meeting): void
     {
         try {
-            $meeting->isScheduled()
-                ? MeetingScheduled::dispatch($meeting)
-                : MeetingStarted::dispatch($meeting);
+            match (true) {
+                $meeting->isCancelled() => MeetingCancelled::dispatch($meeting),
+                $meeting->isScheduled() => MeetingScheduled::dispatch($meeting),
+                default => MeetingStarted::dispatch($meeting),
+            };
         } catch (Throwable $exception) {
             Log::warning('A meeting was opened but its invitation could not be broadcast.', [
                 'conversation_id' => $meeting->conversation_id,

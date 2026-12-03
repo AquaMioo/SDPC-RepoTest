@@ -3,13 +3,16 @@
 namespace Tests\Feature\Messaging;
 
 use App\Enums\ApplicationStatus;
+use App\Events\MeetingCancelled as MeetingCancelledEvent;
 use App\Models\Application;
 use App\Models\Conversation;
 use App\Models\Meeting;
+use App\Models\Message;
 use App\Models\Project;
 use App\Models\User;
 use App\Notifications\Messaging\MeetingCancelled;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Inertia\Testing\AssertableInertia;
 use Tests\Feature\Agreements\Concerns\StartsCollaboration;
 use Tests\TestCase;
@@ -64,11 +67,13 @@ class MeetingCancellationTest extends TestCase
         $this->actingAs($client->fresh())
             ->get(route('messages.show', ['current_team' => $client->currentTeam, 'conversation' => $thread->id]))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                /* In the conversation itself: still listed, marked Cancelled, by whom. */
-                ->has('active.meetings', 1)
-                ->where('active.meetings.0.id', $meeting->id)
-                ->where('active.meetings.0.isCancelled', true)
-                ->where('active.meetings.0.cancelledBy', $student->name)
+                /*
+                 * Gone from the thread's list, and never a stored message: the
+                 * conversation shows a three-second notice instead (owner,
+                 * 2026-12-03).
+                 */
+                ->has('active.meetings', 0)
+                ->has('active.messages', 0)
                 ->where('recentNotifications', function ($rows) use ($student, $client, $thread): bool {
                     $row = collect($rows)->firstWhere('title', "{$student->name} cancelled a call");
 
@@ -76,10 +81,7 @@ class MeetingCancellationTest extends TestCase
                         && $row['url'] === route('messages.show', ['current_team' => $client->currentTeam, 'conversation' => $thread->id]);
                 }));
 
-        /* The one who cancelled it reads "you". */
-        $this->actingAs($student->fresh())
-            ->get(route('messages.show', ['current_team' => $student->currentTeam, 'conversation' => $thread->id]))
-            ->assertInertia(fn (AssertableInertia $page) => $page->where('active.meetings.0.cancelledBy', 'you'));
+        $this->assertSame(0, Message::query()->count());
     }
 
     public function test_a_cancelled_call_cannot_be_joined_moved_or_cancelled_again(): void
@@ -181,24 +183,49 @@ class MeetingCancellationTest extends TestCase
             ->get(route('messages.show', ['current_team' => $student->currentTeam, 'conversation' => $thread->id]))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('active.isArchived', true)
-                ->where('active.meetings.0.id', $booked->id)
-                ->where('active.meetings.0.isCancelled', true)
-                ->where('active.meetings.0.cancelledBy', null));
+                ->has('active.meetings', 0));
 
         $this->actingAs($student->fresh())
             ->postJson(route('meetings.token', ['current_team' => $student->currentTeam, 'meeting' => $booked]))
             ->assertStatus(410);
     }
 
-    public function test_the_thread_offers_cancel_beside_reschedule_and_draws_cancelled_calls(): void
+    public function test_the_thread_offers_cancel_beside_reschedule(): void
     {
         $page = (string) file_get_contents(resource_path('js/pages/messaging/index.tsx'));
 
         $this->assertStringContainsString('data-test="meeting-cancel"', $page);
         $this->assertStringContainsString('Cancel schedule', $page);
         $this->assertStringContainsString('data-test="meeting-cancel-confirm"', $page);
-        $this->assertStringContainsString('data-test="meeting-cancelled"', $page);
         $this->assertStringContainsString('cancelMeeting.url(', $page);
+    }
+
+    public function test_the_conversation_is_told_live_and_the_notice_goes_after_three_seconds(): void
+    {
+        Event::fake([MeetingCancelledEvent::class]);
+
+        [$client, $student, $thread] = $this->thread();
+        $meeting = $this->booked($thread, $client, now()->addDay());
+
+        $this->actingAs($student)->patchJson($this->url($student, $meeting))->assertOk();
+
+        Event::assertDispatched(MeetingCancelledEvent::class, function (MeetingCancelledEvent $event) use ($meeting, $student, $thread): bool {
+            $payload = $event->broadcastWith();
+
+            return $event->broadcastAs() === 'meeting.cancelled'
+                && $event->broadcastOn()[0]->name === 'private-conversations.'.$thread->id
+                && $payload['id'] === $meeting->id
+                && $payload['cancelledById'] === $student->id
+                && $payload['cancelledByName'] === $student->name;
+        });
+
+        $page = (string) file_get_contents(resource_path('js/pages/messaging/index.tsx'));
+
+        /* Page state only, gone after exactly three seconds. */
+        $this->assertStringContainsString('const CANCEL_NOTICE_MS = 3000;', $page);
+        $this->assertStringContainsString('}, CANCEL_NOTICE_MS);', $page);
+        $this->assertStringContainsString('data-test="meeting-cancelled-notice"', $page);
+        $this->assertStringContainsString("'.meeting.cancelled'", $page);
     }
 
     public function test_the_project_is_the_highlighted_name_of_a_conversation(): void

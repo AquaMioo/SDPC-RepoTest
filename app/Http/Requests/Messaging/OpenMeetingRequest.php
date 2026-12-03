@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Messaging;
 
+use App\Support\MeetingScheduling;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -29,12 +30,11 @@ class OpenMeetingRequest extends FormRequest
              * one later". Those are the same endpoint because they create the
              * same row — the only difference is whether anybody is in it yet.
              *
-             * Never in the past, and at most a year out (testers,
-             * 2026-10-01; it was ninety days). Anything further away is almost
-             * always a mistyped year, and the row would sit in the thread
-             * until somebody noticed.
+             * Any future moment, at any hour, up to the end of the day 21
+             * days from today (owner, 2026-12-03; it was a year). Never in the
+             * past. See App\Support\MeetingScheduling.
              */
-            'scheduled_at' => ['nullable', 'date', 'after:now', 'before_or_equal:'.now()->addYear()->toDateTimeString()],
+            'scheduled_at' => ['nullable', 'date', 'after:now', 'before_or_equal:'.MeetingScheduling::latestAllowed()->toDateTimeString()],
         ];
     }
 
@@ -47,7 +47,7 @@ class OpenMeetingRequest extends FormRequest
     {
         return [
             'scheduled_at.after' => 'Pick a time in the future.',
-            'scheduled_at.before_or_equal' => 'Pick a time within the next year.',
+            'scheduled_at.before_or_equal' => 'Pick a date within the next '.MeetingScheduling::MAX_DAYS_AHEAD.' days.',
         ];
     }
 }

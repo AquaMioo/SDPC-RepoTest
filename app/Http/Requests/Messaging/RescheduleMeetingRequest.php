@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Messaging;
 
+use App\Support\MeetingScheduling;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -9,7 +10,7 @@ use Illuminate\Foundation\Http\FormRequest;
  * A new time for a call booked on a thread.
  *
  * The same window as booking one (OpenMeetingRequest): in the future, and at
- * most a year out. Participation and the meeting's own state are checked by
+ * most 21 days ahead (App\Support\MeetingScheduling). Participation and the meeting's own state are checked by
  * MeetingController::reschedule, where the meeting is resolved.
  */
 class RescheduleMeetingRequest extends FormRequest
@@ -30,7 +31,7 @@ class RescheduleMeetingRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'scheduled_at' => ['required', 'date', 'after:now', 'before_or_equal:'.now()->addYear()->toDateTimeString()],
+            'scheduled_at' => ['required', 'date', 'after:now', 'before_or_equal:'.MeetingScheduling::latestAllowed()->toDateTimeString()],
         ];
     }
 
@@ -44,7 +45,7 @@ class RescheduleMeetingRequest extends FormRequest
         return [
             'scheduled_at.required' => 'Pick the new time for the call.',
             'scheduled_at.after' => 'Pick a time in the future.',
-            'scheduled_at.before_or_equal' => 'Pick a time within the next year.',
+            'scheduled_at.before_or_equal' => 'Pick a date within the next '.MeetingScheduling::MAX_DAYS_AHEAD.' days.',
         ];
     }
 }

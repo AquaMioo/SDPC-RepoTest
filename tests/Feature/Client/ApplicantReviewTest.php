@@ -105,6 +105,13 @@ class ApplicantReviewTest extends TestCase
         $this->assertStringContainsString('data-test="review-application-accept"', $screen);
         $this->assertStringContainsString('data-test="review-application-reject"', $screen);
         $this->assertStringContainsString('REVIEW_ACCEPT', $screen);
+
+        /* Accept in green, Reject in red, on both screens (owner, 2026-12-03). */
+        $styles = (string) file_get_contents(resource_path('js/lib/application-review.ts'));
+
+        $this->assertMatchesRegularExpression("/REVIEW_ACCEPT =\\s+'bg-green-600 text-white/", $styles);
+        $this->assertMatchesRegularExpression("/REVIEW_REJECT =\\s+'border-destructive text-destructive/", $styles);
+        $this->assertStringContainsString('className={REVIEW_ACCEPT}', (string) file_get_contents(resource_path('js/pages/client/projects/applicants.tsx')));
         /* Message only once both sides have agreed. */
         $this->assertStringContainsString('{application.isAccepted && (', $screen);
     }

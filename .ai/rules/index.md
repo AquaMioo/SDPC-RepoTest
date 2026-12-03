@@ -12,6 +12,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Http/Controllers/Auth/RegistrationController.php, app/Http/Controllers/Auth/AccountAppealController.php, app/Http/Middleware/EnsureAccountIsNotMonitored.php, app/Http/Middleware/**, app/Http/Controllers/Auth/** | .ai/rules/auth.md |
 | app/Http/Controllers/Client/StudentProfileController.php, app/Http/Controllers/Client/RecruitController.php | .ai/rules/client.md |
 | resources/js/components/agreements/** | .ai/rules/components-agreements.md |
+| resources/js/components/messaging/** | .ai/rules/components-messaging.md |
 | resources/js/components/** | .ai/rules/components.md |
 | app/Concerns/RegistrationValidationRules.php | .ai/rules/concerns.md |
 | config/billing.php, config/trustedproxy.php, config/database.php, config/broadcasting.php | .ai/rules/config.md |

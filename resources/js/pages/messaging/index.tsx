@@ -1,4 +1,4 @@
-import { Head, router, useForm, usePoll } from '@inertiajs/react';
+import { Head, router, useForm, usePage, usePoll } from '@inertiajs/react';
 import { useEcho } from '@laravel/echo-react';
 import {
     CalendarPlusIcon,
@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 
 import InputError from '@/components/input-error';
 import EmptyInbox from '@/components/messaging/empty-inbox';
+import MeetingTimePicker from '@/components/messaging/meeting-time-picker';
 import MessageRow from '@/components/messaging/message-row';
 import type { ChatMessage } from '@/components/messaging/message-row';
 import { Btn } from '@/components/sdpc/btn';
@@ -30,6 +31,11 @@ import {
     openCallWindow,
     showCall,
 } from '@/lib/call-window';
+import {
+    defaultMeetingTime,
+    meetingTimeProblem,
+    toLocalValue,
+} from '@/lib/meeting-schedule';
 import {
     cancel as cancelMeeting,
     reschedule as rescheduleMeeting,
@@ -89,6 +95,18 @@ type Props = {
     videoEnabled: boolean;
     group: GroupState;
     threads: Thread[];
+    /**
+     * This person's booking limits (App\Support\MeetingScheduling): three
+     * per 24-hour scheduling period, dates up to 21 days ahead.
+     */
+    scheduling: {
+        used: number;
+        max: number;
+        remaining: number;
+        /** When the current period ends; null while none is running. */
+        resetsAt: string | null;
+        maxDaysAhead: number;
+    };
     active: {
         id: number;
         title: string;
@@ -98,10 +116,6 @@ type Props = {
             scheduledAt: string | null;
             scheduledFor: string | null;
             isMine: boolean;
-            /** Called off: kept on the thread, read-only, until its time has passed. */
-            isCancelled: boolean;
-            /** "you", a participant's name, or null when the project's completion cancelled it. */
-            cancelledBy: string | null;
         }[];
         /** A call somebody is in right now, and who. */
         call: { id: number; people: string[] } | null;
@@ -157,26 +171,30 @@ const IN_PLACE = {
     only: ['threads', 'active'],
 };
 
-/** A moment as a datetime-local input writes it: local time, to the minute. */
-function toDateTimeLocal(moment: Date): string {
-    const pad = (value: number) => String(value).padStart(2, '0');
+/** How long a cancelled call's notice stays in the conversation (owner, 2026-12-03). */
+const CANCEL_NOTICE_MS = 3000;
 
-    return `${moment.getFullYear()}-${pad(moment.getMonth() + 1)}-${pad(moment.getDate())}T${pad(moment.getHours())}:${pad(moment.getMinutes())}`;
+/** A booked call's time for the cancellation notice: "Fri, Dec 5, 3:00 PM". */
+function noticeTime(iso: string | null): string {
+    return iso === null
+        ? 'its booked time'
+        : new Date(iso).toLocaleString(undefined, {
+              weekday: 'short',
+              month: 'short',
+              day: 'numeric',
+              hour: 'numeric',
+              minute: '2-digit',
+          });
 }
 
-/**
- * The span the "Meet at" box accepts: from now to one year ahead, the same
- * window OpenMeetingRequest enforces. Nothing in the past can be picked.
- * Bounding it also stops the year at four digits — unbounded, a date box lets
- * the year run to six, and "2026" typed once too often became 20266
- * (QA 2026-09-19).
- */
-function meetingWindow(): { min: string; max: string } {
-    const now = new Date();
-    const last = new Date(now);
-    last.setFullYear(now.getFullYear() + 1);
-
-    return { min: toDateTimeLocal(now), max: toDateTimeLocal(last) };
+/** When the current scheduling period ends, on the viewer's clock. */
+function resetTime(iso: string): string {
+    return new Date(iso).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    });
 }
 
 type Reaction = { emoji: string; count: number; reacted: boolean };
@@ -221,6 +239,7 @@ export default function Messages({
     videoEnabled,
     group,
     threads,
+    scheduling: schedulingLimit,
     active,
 }: Props) {
     /* Filters what is already on screen; it never asks the server. */
@@ -228,6 +247,8 @@ export default function Messages({
     /* An invite or removal on its way to the server. */
     const [groupBusy, setGroupBusy] = useState(false);
     const team = useCurrentTeam();
+    const viewerId = usePage<{ auth?: { user?: { id: number } | null } }>()
+        .props.auth?.user?.id;
     const endRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     /*
@@ -248,7 +269,9 @@ export default function Messages({
      * updating when it is not running is worse than one that is briefly slow.
      */
     /* The header's chat badge rides along, so it stays right without Reverb too. */
-    usePoll(30000, { only: ['threads', 'active', 'unreadMessages'] });
+    usePoll(30000, {
+        only: ['threads', 'active', 'unreadMessages', 'scheduling'],
+    });
 
     /*
      * Calls run in a window of their own (lib/call-window, pages/messaging/call),
@@ -269,6 +292,45 @@ export default function Messages({
     const [rescheduleAt, setRescheduleAt] = useState('');
     /* The booked call whose cancellation is waiting to be confirmed. */
     const [cancelling, setCancelling] = useState<number | null>(null);
+
+    /*
+     * A cancelled call is announced in its conversation for exactly three
+     * seconds and then goes (owner, 2026-12-03). It is never written to the
+     * conversation's messages: it lives only here, in the page's state.
+     */
+    const [cancelNotice, setCancelNotice] = useState<{
+        conversationId: number;
+        text: string;
+    } | null>(null);
+    const cancelNoticeTimer = useRef<number | null>(null);
+
+    const showCancelNotice = (conversationId: number, text: string) => {
+        if (cancelNoticeTimer.current !== null) {
+            window.clearTimeout(cancelNoticeTimer.current);
+        }
+
+        setCancelNotice({ conversationId, text });
+        cancelNoticeTimer.current = window.setTimeout(() => {
+            setCancelNotice(null);
+            cancelNoticeTimer.current = null;
+        }, CANCEL_NOTICE_MS);
+    };
+
+    useEffect(
+        () => () => {
+            if (cancelNoticeTimer.current !== null) {
+                window.clearTimeout(cancelNoticeTimer.current);
+            }
+        },
+        [],
+    );
+
+    /*
+     * Three bookings per 24-hour scheduling period. The server holds the
+     * count; the thread's poll re-reads it, so the form opens again by itself
+     * once the period has run out.
+     */
+    const schedulingLocked = schedulingLimit.remaining <= 0;
 
     /* The running call to offer, unless this person waved it away. */
     const runningCall =
@@ -375,14 +437,19 @@ export default function Messages({
     }, []);
 
     const scheduleCall = async () => {
-        if (active === null || scheduledAt === '' || callBusy) {
+        if (
+            active === null ||
+            callBusy ||
+            schedulingLocked ||
+            meetingTimeProblem(scheduledAt) !== null
+        ) {
             return;
         }
 
         setCallBusy(true);
 
         try {
-            await postJson(
+            const response = await sendJson(
                 startMeeting.url({
                     current_team: team.slug,
                     conversation: active.id,
@@ -396,13 +463,26 @@ export default function Messages({
                 { scheduled_at: new Date(scheduledAt).toISOString() },
             );
 
+            if (!response.ok) {
+                /* Refused — a past time, past 21 days, or the period's limit. */
+                const body = await response.json().catch(() => null);
+
+                toast.error(
+                    body?.errors?.scheduled_at?.[0] ??
+                        body?.message ??
+                        'The call could not be scheduled.',
+                );
+
+                router.reload({ only: ['scheduling'] });
+
+                return;
+            }
+
             setScheduling(false);
             setScheduledAt('');
 
-            /* The booked call belongs in the thread, so re-read it. */
-            router.reload({ only: ['active'] });
-        } catch {
-            /* Validation refused it; the form stays open with the value in it. */
+            /* The booked call belongs in the thread, and the period's count moved. */
+            router.reload({ only: ['active', 'scheduling'] });
         } finally {
             setCallBusy(false);
         }
@@ -417,7 +497,7 @@ export default function Messages({
      * is said in a toast and the picker stays open.
      */
     const rescheduleCall = async (meetingId: number) => {
-        if (rescheduleAt === '' || callBusy) {
+        if (meetingTimeProblem(rescheduleAt) !== null || callBusy) {
             return;
         }
 
@@ -459,14 +539,19 @@ export default function Messages({
     /**
      * Call off a booked call (MeetingController::cancel, spec 2026-12-03).
      *
-     * The call stays on the thread marked Cancelled; the server tells
-     * everyone else in the conversation, live and in their bell. A refusal —
-     * the call already started, ended or was cancelled — is said in a toast.
+     * The call leaves the thread's list and a notice says so in the
+     * conversation for three seconds; the server tells everyone else in the
+     * conversation, live and in their bell. A refusal — the call already
+     * started, ended or was cancelled — is said in a toast.
      */
     const cancelCall = async (meetingId: number) => {
-        if (callBusy) {
+        if (callBusy || active === null) {
             return;
         }
+
+        const cancelled = active.meetings.find(
+            (meeting) => meeting.id === meetingId,
+        );
 
         setCallBusy(true);
 
@@ -493,7 +578,10 @@ export default function Messages({
 
             setCancelling(null);
             setRescheduling(null);
-            toast.success('Call cancelled. Everyone in the thread was told.');
+            showCancelNotice(
+                active.id,
+                `You cancelled the call scheduled for ${noticeTime(cancelled?.scheduledAt ?? null)}. Everyone in the conversation was notified.`,
+            );
 
             router.reload({ only: ['active'] });
         } finally {
@@ -909,7 +997,21 @@ export default function Messages({
              * and joins the new one, rather than listening to both.
              */}
             {active !== null && (
-                <ThreadChannel key={active.id} conversationId={active.id} />
+                <ThreadChannel
+                    key={active.id}
+                    conversationId={active.id}
+                    onMeetingCancelled={(cancelled) => {
+                        /* The one who cancelled was already shown theirs. */
+                        if (cancelled.cancelledById === viewerId) {
+                            return;
+                        }
+
+                        showCancelNotice(
+                            active.id,
+                            `${cancelled.cancelledByName ?? 'Someone'} cancelled the call scheduled for ${noticeTime(cancelled.scheduledAt)}.`,
+                        );
+                    }}
+                />
             )}
 
             <div
@@ -1203,9 +1305,12 @@ export default function Messages({
                                     {videoEnabled && !active.chatLock && (
                                         <Btn
                                             variant="ghost"
-                                            onClick={() =>
-                                                setScheduling(!scheduling)
-                                            }
+                                            onClick={() => {
+                                                setScheduledAt(
+                                                    defaultMeetingTime(),
+                                                );
+                                                setScheduling(!scheduling);
+                                            }}
                                             title="Invite them to a call later"
                                         >
                                             <CalendarPlusIcon />
@@ -1232,28 +1337,39 @@ export default function Messages({
                                         >
                                             Meet at
                                         </label>
-                                        <input
-                                            id="meeting-at"
-                                            type="datetime-local"
-                                            className="input"
-                                            {...meetingWindow()}
-                                            value={scheduledAt}
-                                            onChange={(event) =>
-                                                setScheduledAt(
-                                                    event.target.value,
-                                                )
-                                            }
-                                            style={{
-                                                width: 'auto',
-                                                flex: 1,
-                                                minWidth: 190,
-                                            }}
-                                        />
+                                        {schedulingLocked ? (
+                                            <span
+                                                data-test="meeting-limit-reached"
+                                                style={{
+                                                    flex: 1,
+                                                    fontSize: 12.5,
+                                                    color: 'var(--color-destructive)',
+                                                }}
+                                            >
+                                                You have already scheduled{' '}
+                                                {schedulingLimit.max} meetings
+                                                in your current 24-hour
+                                                scheduling period.
+                                                {schedulingLimit.resetsAt
+                                                    ? ` You can schedule again from ${resetTime(schedulingLimit.resetsAt)}.`
+                                                    : ''}
+                                            </span>
+                                        ) : (
+                                            <MeetingTimePicker
+                                                id="meeting-at"
+                                                value={scheduledAt}
+                                                onChange={setScheduledAt}
+                                            />
+                                        )}
                                         <Btn
                                             variant="secondary"
                                             onClick={scheduleCall}
                                             disabled={
-                                                callBusy || scheduledAt === ''
+                                                callBusy ||
+                                                schedulingLocked ||
+                                                meetingTimeProblem(
+                                                    scheduledAt,
+                                                ) !== null
                                             }
                                         >
                                             Send invitation
@@ -1264,8 +1380,51 @@ export default function Messages({
                                         >
                                             Cancel
                                         </Btn>
+                                        {!schedulingLocked && (
+                                            <span
+                                                data-test="meeting-schedule-help"
+                                                style={{
+                                                    width: '100%',
+                                                    fontSize: 11.5,
+                                                    color: MUTED(60),
+                                                }}
+                                            >
+                                                {meetingTimeProblem(
+                                                    scheduledAt,
+                                                ) ??
+                                                    `Any future time up to ${schedulingLimit.maxDaysAhead} days ahead. ${schedulingLimit.remaining} of ${schedulingLimit.max} meetings left in your current 24-hour scheduling period.`}
+                                            </span>
+                                        )}
                                     </div>
                                 )}
+
+                                {/*
+                                 * A cancelled call, said in its conversation
+                                 * for three seconds (owner, 2026-12-03). It is
+                                 * page state only — never a stored message.
+                                 */}
+                                {cancelNotice !== null &&
+                                    cancelNotice.conversationId ===
+                                        active.id && (
+                                        <div
+                                            role="status"
+                                            data-test="meeting-cancelled-notice"
+                                            style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: 10,
+                                                padding: '9px 18px',
+                                                fontSize: 12.5,
+                                                borderBottom:
+                                                    '1px solid var(--color-divider)',
+                                                background:
+                                                    'color-mix(in srgb, var(--color-text) 6%, transparent)',
+                                            }}
+                                        >
+                                            <CalendarXIcon />
+                                            {cancelNotice.text}
+                                        </div>
+                                    )}
 
                                 {/* Calls booked for later, soonest first.
                                     Joinable at any time: turning up early
@@ -1277,278 +1436,198 @@ export default function Messages({
                                                 '1px solid var(--color-divider)',
                                         }}
                                     >
-                                        {active.meetings.map((meeting) =>
-                                            meeting.isCancelled ? (
-                                                /*
-                                                 * Called off (spec 2026-12-03):
-                                                 * kept on the thread so everyone
-                                                 * sees it will not take place,
-                                                 * with nothing left to join.
-                                                 */
-                                                <div
-                                                    key={meeting.id}
-                                                    data-test="meeting-cancelled"
+                                        {active.meetings.map((meeting) => (
+                                            <div
+                                                key={meeting.id}
+                                                style={{
+                                                    display: 'flex',
+                                                    flexWrap: 'wrap',
+                                                    alignItems: 'center',
+                                                    gap: 10,
+                                                    padding: '9px 18px',
+                                                    fontSize: 12.5,
+                                                }}
+                                            >
+                                                <CalendarPlusIcon
                                                     style={{
-                                                        display: 'flex',
-                                                        flexWrap: 'wrap',
-                                                        alignItems: 'center',
-                                                        gap: 10,
-                                                        padding: '9px 18px',
-                                                        fontSize: 12.5,
-                                                        color: MUTED(60),
+                                                        color: 'var(--color-accent)',
+                                                    }}
+                                                />
+                                                <span
+                                                    style={{
+                                                        marginRight: 'auto',
                                                     }}
                                                 >
-                                                    <CalendarXIcon />
-                                                    <span
-                                                        style={{
-                                                            marginRight: 'auto',
-                                                            textDecoration:
-                                                                'line-through',
-                                                        }}
-                                                    >
-                                                        {meeting.isMine
-                                                            ? 'Your call '
-                                                            : 'Their call '}
-                                                        {meeting.scheduledFor}
-                                                    </span>
-                                                    <span
-                                                        style={{
-                                                            fontSize: 11.5,
-                                                            fontWeight: 600,
-                                                            letterSpacing:
-                                                                '.04em',
-                                                            textTransform:
-                                                                'uppercase',
-                                                        }}
-                                                    >
-                                                        Cancelled
-                                                    </span>
-                                                    <span
-                                                        style={{
-                                                            width: '100%',
-                                                            fontSize: 11.5,
-                                                        }}
-                                                    >
-                                                        {meeting.cancelledBy ===
-                                                        null
-                                                            ? 'Cancelled automatically because the project was completed.'
-                                                            : `Cancelled by ${meeting.cancelledBy}. Everyone in the conversation was notified.`}
-                                                    </span>
-                                                </div>
-                                            ) : (
-                                                <div
-                                                    key={meeting.id}
-                                                    style={{
-                                                        display: 'flex',
-                                                        flexWrap: 'wrap',
-                                                        alignItems: 'center',
-                                                        gap: 10,
-                                                        padding: '9px 18px',
-                                                        fontSize: 12.5,
-                                                    }}
+                                                    {meeting.isMine
+                                                        ? 'You invited them to a call '
+                                                        : 'They invited you to a call '}
+                                                    {meeting.scheduledFor}
+                                                </span>
+                                                <Btn
+                                                    variant="secondary"
+                                                    onClick={() =>
+                                                        joinCall(meeting.id)
+                                                    }
+                                                    disabled={callBusy}
                                                 >
-                                                    <CalendarPlusIcon
-                                                        style={{
-                                                            color: 'var(--color-accent)',
-                                                        }}
-                                                    />
-                                                    <span
-                                                        style={{
-                                                            marginRight: 'auto',
-                                                        }}
-                                                    >
-                                                        {meeting.isMine
-                                                            ? 'You invited them to a call '
-                                                            : 'They invited you to a call '}
-                                                        {meeting.scheduledFor}
-                                                    </span>
+                                                    Join
+                                                </Btn>
+                                                {!active.chatLock && (
                                                     <Btn
-                                                        variant="secondary"
-                                                        onClick={() =>
-                                                            joinCall(meeting.id)
-                                                        }
-                                                        disabled={callBusy}
+                                                        variant="ghost"
+                                                        data-test="meeting-reschedule"
+                                                        onClick={() => {
+                                                            setRescheduling(
+                                                                rescheduling ===
+                                                                    meeting.id
+                                                                    ? null
+                                                                    : meeting.id,
+                                                            );
+                                                            setRescheduleAt(
+                                                                meeting.scheduledAt
+                                                                    ? toLocalValue(
+                                                                          meeting.scheduledAt,
+                                                                      )
+                                                                    : defaultMeetingTime(),
+                                                            );
+                                                            setCancelling(null);
+                                                        }}
+                                                        title="Move this call to another time"
                                                     >
-                                                        Join
+                                                        Reschedule
                                                     </Btn>
-                                                    {!active.chatLock && (
-                                                        <Btn
-                                                            variant="ghost"
-                                                            data-test="meeting-reschedule"
-                                                            onClick={() => {
-                                                                setRescheduling(
-                                                                    rescheduling ===
-                                                                        meeting.id
-                                                                        ? null
-                                                                        : meeting.id,
-                                                                );
-                                                                setRescheduleAt(
-                                                                    '',
-                                                                );
-                                                                setCancelling(
-                                                                    null,
-                                                                );
-                                                            }}
-                                                            title="Move this call to another time"
-                                                        >
-                                                            Reschedule
-                                                        </Btn>
-                                                    )}
-                                                    {!active.chatLock && (
-                                                        <Btn
-                                                            variant="ghost"
-                                                            data-test="meeting-cancel"
-                                                            onClick={() => {
-                                                                setCancelling(
-                                                                    cancelling ===
-                                                                        meeting.id
-                                                                        ? null
-                                                                        : meeting.id,
-                                                                );
-                                                                setRescheduling(
-                                                                    null,
-                                                                );
-                                                            }}
-                                                            title="Call off this scheduled call"
-                                                        >
-                                                            Cancel schedule
-                                                        </Btn>
-                                                    )}
+                                                )}
+                                                {!active.chatLock && (
+                                                    <Btn
+                                                        variant="ghost"
+                                                        data-test="meeting-cancel"
+                                                        onClick={() => {
+                                                            setCancelling(
+                                                                cancelling ===
+                                                                    meeting.id
+                                                                    ? null
+                                                                    : meeting.id,
+                                                            );
+                                                            setRescheduling(
+                                                                null,
+                                                            );
+                                                        }}
+                                                        title="Call off this scheduled call"
+                                                    >
+                                                        Cancel schedule
+                                                    </Btn>
+                                                )}
 
-                                                    {/* Confirm first: everyone in
+                                                {/* Confirm first: everyone in
                                                     the thread is told. */}
-                                                    {cancelling ===
-                                                        meeting.id && (
-                                                        <div
-                                                            data-test="meeting-cancel-confirm"
+                                                {cancelling === meeting.id && (
+                                                    <div
+                                                        data-test="meeting-cancel-confirm"
+                                                        style={{
+                                                            display: 'flex',
+                                                            flexWrap: 'wrap',
+                                                            alignItems:
+                                                                'center',
+                                                            gap: 10,
+                                                            width: '100%',
+                                                        }}
+                                                    >
+                                                        <span
                                                             style={{
-                                                                display: 'flex',
-                                                                flexWrap:
-                                                                    'wrap',
-                                                                alignItems:
-                                                                    'center',
-                                                                gap: 10,
-                                                                width: '100%',
+                                                                marginRight:
+                                                                    'auto',
+                                                                fontSize: 12.5,
                                                             }}
                                                         >
-                                                            <span
-                                                                style={{
-                                                                    marginRight:
-                                                                        'auto',
-                                                                    fontSize: 12.5,
-                                                                }}
-                                                            >
-                                                                Cancel this
-                                                                call? Everyone
-                                                                in the
-                                                                conversation
-                                                                will be
-                                                                notified.
-                                                            </span>
-                                                            <Btn
-                                                                variant="secondary"
-                                                                onClick={() =>
-                                                                    cancelCall(
-                                                                        meeting.id,
-                                                                    )
-                                                                }
-                                                                disabled={
-                                                                    callBusy
-                                                                }
-                                                            >
-                                                                Yes, cancel the
-                                                                call
-                                                            </Btn>
-                                                            <Btn
-                                                                variant="ghost"
-                                                                onClick={() =>
-                                                                    setCancelling(
-                                                                        null,
-                                                                    )
-                                                                }
-                                                            >
-                                                                Keep it
-                                                            </Btn>
-                                                        </div>
-                                                    )}
+                                                            Cancel this call?
+                                                            Everyone in the
+                                                            conversation will be
+                                                            notified.
+                                                        </span>
+                                                        <Btn
+                                                            variant="secondary"
+                                                            onClick={() =>
+                                                                cancelCall(
+                                                                    meeting.id,
+                                                                )
+                                                            }
+                                                            disabled={callBusy}
+                                                        >
+                                                            Yes, cancel the call
+                                                        </Btn>
+                                                        <Btn
+                                                            variant="ghost"
+                                                            onClick={() =>
+                                                                setCancelling(
+                                                                    null,
+                                                                )
+                                                            }
+                                                        >
+                                                            Keep it
+                                                        </Btn>
+                                                    </div>
+                                                )}
 
-                                                    {/* The new time, under the
+                                                {/* The new time, under the
                                                     call it moves. Same
                                                     window as booking one. */}
-                                                    {rescheduling ===
-                                                        meeting.id && (
-                                                        <div
+                                                {rescheduling ===
+                                                    meeting.id && (
+                                                    <div
+                                                        style={{
+                                                            display: 'flex',
+                                                            flexWrap: 'wrap',
+                                                            alignItems:
+                                                                'center',
+                                                            gap: 10,
+                                                            width: '100%',
+                                                        }}
+                                                    >
+                                                        <label
+                                                            htmlFor={`reschedule-${meeting.id}`}
                                                             style={{
-                                                                display: 'flex',
-                                                                flexWrap:
-                                                                    'wrap',
-                                                                alignItems:
-                                                                    'center',
-                                                                gap: 10,
-                                                                width: '100%',
+                                                                fontSize: 12.5,
                                                             }}
                                                         >
-                                                            <label
-                                                                htmlFor={`reschedule-${meeting.id}`}
-                                                                style={{
-                                                                    fontSize: 12.5,
-                                                                }}
-                                                            >
-                                                                New time
-                                                            </label>
-                                                            <input
-                                                                id={`reschedule-${meeting.id}`}
-                                                                type="datetime-local"
-                                                                className="input"
-                                                                {...meetingWindow()}
-                                                                value={
-                                                                    rescheduleAt
-                                                                }
-                                                                onChange={(
-                                                                    event,
-                                                                ) =>
-                                                                    setRescheduleAt(
-                                                                        event
-                                                                            .target
-                                                                            .value,
-                                                                    )
-                                                                }
-                                                                style={{
-                                                                    width: 'auto',
-                                                                    flex: 1,
-                                                                    minWidth: 190,
-                                                                }}
-                                                            />
-                                                            <Btn
-                                                                variant="secondary"
-                                                                onClick={() =>
-                                                                    rescheduleCall(
-                                                                        meeting.id,
-                                                                    )
-                                                                }
-                                                                disabled={
-                                                                    callBusy ||
-                                                                    rescheduleAt ===
-                                                                        ''
-                                                                }
-                                                            >
-                                                                Save new time
-                                                            </Btn>
-                                                            <Btn
-                                                                variant="ghost"
-                                                                onClick={() =>
-                                                                    setRescheduling(
-                                                                        null,
-                                                                    )
-                                                                }
-                                                            >
-                                                                Cancel
-                                                            </Btn>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            ),
-                                        )}
+                                                            New time
+                                                        </label>
+                                                        <MeetingTimePicker
+                                                            id={`reschedule-${meeting.id}`}
+                                                            value={rescheduleAt}
+                                                            onChange={
+                                                                setRescheduleAt
+                                                            }
+                                                        />
+                                                        <Btn
+                                                            variant="secondary"
+                                                            onClick={() =>
+                                                                rescheduleCall(
+                                                                    meeting.id,
+                                                                )
+                                                            }
+                                                            disabled={
+                                                                callBusy ||
+                                                                meetingTimeProblem(
+                                                                    rescheduleAt,
+                                                                ) !== null
+                                                            }
+                                                        >
+                                                            Save new time
+                                                        </Btn>
+                                                        <Btn
+                                                            variant="ghost"
+                                                            onClick={() =>
+                                                                setRescheduling(
+                                                                    null,
+                                                                )
+                                                            }
+                                                        >
+                                                            Cancel
+                                                        </Btn>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ))}
                                     </div>
                                 )}
 
@@ -2271,8 +2350,35 @@ function GroupChatPanel({
  * /broadcasting/auth. useEcho has no "off" switch; it subscribes when it
  * mounts, so the only way not to subscribe is not to mount it.
  */
-function ThreadChannel({ conversationId }: { conversationId: number }) {
+/** What App\Events\MeetingCancelled carries. */
+type MeetingCancelledEvent = {
+    id: number;
+    conversationId: number;
+    scheduledAt: string | null;
+    cancelledById: number | null;
+    cancelledByName: string | null;
+};
+
+function ThreadChannel({
+    conversationId,
+    onMeetingCancelled,
+}: {
+    conversationId: number;
+    /** A booked call was called off: the page shows it for three seconds. */
+    onMeetingCancelled: (cancelled: MeetingCancelledEvent) => void;
+}) {
     const channel = `conversations.${conversationId}`;
+
+    useEcho<MeetingCancelledEvent>(
+        channel,
+        '.meeting.cancelled',
+        (cancelled) => {
+            onMeetingCancelled(cancelled);
+            /* It leaves the thread's list of booked calls. */
+            router.reload({ only: ['active'] });
+        },
+        [conversationId],
+    );
 
     useEcho(
         channel,

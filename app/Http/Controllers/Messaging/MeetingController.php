@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Notifications\Messaging\MeetingCancelled;
 use App\Notifications\Messaging\MeetingRescheduled;
 use App\Services\Agora\RtcTokenBuilder;
+use App\Support\MeetingScheduling;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -70,7 +71,7 @@ class MeetingController extends Controller
         /* A call is chatting too: it waits until both sides have accepted each other. */
         abort_unless($conversation->isOpenForChat(), HttpResponse::HTTP_FORBIDDEN);
 
-        $scheduledAt = $request->validated('scheduled_at');
+        $scheduledAt = $this->onAppClock($request->date('scheduled_at'));
 
         /** @var array{0: Meeting, 1: bool} $opened */
         $opened = DB::transaction(function () use ($conversation, $user, $scheduledAt): array {
@@ -87,6 +88,18 @@ class MeetingController extends Controller
                     $running->markPresent($user);
 
                     return [$running, false];
+                }
+            } else {
+                /*
+                 * At most three bookings per person per scheduling period,
+                 * which starts with their first booking and lasts 24 hours
+                 * (owner, 2026-12-03). Counted from the meetings table under a
+                 * lock on the person, so no reload or second tab gets past it.
+                 */
+                $refusal = MeetingScheduling::refusal($user);
+
+                if ($refusal !== null) {
+                    throw ValidationException::withMessages(['scheduled_at' => $refusal]);
                 }
             }
 
@@ -284,7 +297,7 @@ class MeetingController extends Controller
 
             $previousAt = $locked->scheduled_at;
 
-            $locked->forceFill(['scheduled_at' => $request->date('scheduled_at')])->save();
+            $locked->forceFill(['scheduled_at' => $this->onAppClock($request->date('scheduled_at'))])->save();
 
             return $previousAt;
         });
@@ -304,9 +317,10 @@ class MeetingController extends Controller
      * Any participant may, the same people who may reschedule it. Only a call
      * nobody has joined yet: once it started, or ended, or was already called
      * off, there is no booking left to cancel. The row is kept, marked
-     * cancelled (and ended, so it is never offered to join again), and stays
-     * on the thread as Cancelled. Everyone else in the conversation is told
-     * live over the thread's channel and in their bell (MeetingCancelled).
+     * cancelled (and ended, so it is never offered to join again), and leaves
+     * the thread's list. Everyone else in the conversation sees a three-second
+     * notice in the thread (App\Events\MeetingCancelled) and a row in their
+     * bell (App\Notifications\Messaging\MeetingCancelled).
      */
     public function cancel(Request $request, Team $currentTeam, Meeting $meeting): JsonResponse
     {
@@ -334,12 +348,13 @@ class MeetingController extends Controller
             ])->save();
         });
 
-        $meeting->refresh()->load('conversation.project');
+        $meeting->refresh()->load(['conversation.project', 'canceller']);
 
         /*
          * Courtesies on top of a write that already succeeded. The thread's
-         * own channel re-reads the meeting list, where the call now reads
-         * Cancelled, the same way a booking or a new time arrives.
+         * own channel shows the cancellation as a notice for three seconds
+         * and drops the call from its list (MeetingCancelled); nothing is
+         * written to the conversation's messages.
          */
         $this->announce->handle($meeting);
 
@@ -455,6 +470,21 @@ class MeetingController extends Controller
             'endedAt' => $meeting->ended_at?->toIso8601String(),
             'cancelledAt' => $meeting->cancelled_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * A booked time moved onto the application's clock before it is saved.
+     *
+     * The browser sends the moment in UTC ("...Z"). Eloquent writes a date as
+     * the wall-clock time of whatever zone it carries, and the MySQL session
+     * reads that as +08:00 (.ai/rules/config.md) — so a UTC moment was stored
+     * eight hours early, and a call booked for later today vanished from the
+     * thread as already past (owner, 2026-12-03). The same instant on
+     * Singapore Time is stored exactly.
+     */
+    private function onAppClock(?CarbonInterface $at): ?CarbonInterface
+    {
+        return $at?->setTimezone((string) config('app.timezone'));
     }
 
     /**

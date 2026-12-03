@@ -371,7 +371,7 @@ class MeetingTest extends TestCase
         $this->assertFalse($meeting->fresh()->isScheduled());
     }
 
-    public function test_a_meeting_can_be_booked_up_to_a_year_ahead_and_no_further(): void
+    public function test_a_meeting_can_be_booked_up_to_21_days_ahead_and_no_further(): void
     {
         [$client, $student, $project] = $this->pair();
         $thread = $this->thread($project, $student);
@@ -381,12 +381,12 @@ class MeetingTest extends TestCase
         ]);
 
         $this->actingAs($client)
-            ->postJson($url, ['scheduled_at' => now()->addMonths(11)->toIso8601String()])
+            ->postJson($url, ['scheduled_at' => now()->addDays(21)->setTime(23, 30)->toIso8601String()])
             ->assertJsonMissingValidationErrors('scheduled_at');
 
         $this->actingAs($client)
-            ->postJson($url, ['scheduled_at' => now()->addYear()->addDay()->toIso8601String()])
-            ->assertJsonValidationErrors(['scheduled_at' => 'Pick a time within the next year.']);
+            ->postJson($url, ['scheduled_at' => now()->addDays(22)->setTime(0, 30)->toIso8601String()])
+            ->assertJsonValidationErrors(['scheduled_at' => 'Pick a date within the next 21 days.']);
     }
 
     public function test_a_time_in_the_past_is_refused(): void

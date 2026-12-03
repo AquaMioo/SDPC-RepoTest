@@ -107,7 +107,7 @@ class MeetingRescheduleTest extends TestCase
         $this->assertSame(0, $client->fresh()->notifications()->where('type', MeetingRescheduled::class)->count());
     }
 
-    public function test_the_new_time_must_be_in_the_future_and_within_a_year(): void
+    public function test_the_new_time_must_be_in_the_future_and_within_21_days(): void
     {
         [$client, $student, $thread] = $this->thread();
         $meeting = $this->booked($thread, $client, now()->addDay());
@@ -117,8 +117,8 @@ class MeetingRescheduleTest extends TestCase
             ->assertJsonValidationErrors(['scheduled_at' => 'Pick a time in the future.']);
 
         $this->actingAs($student)
-            ->patchJson($this->url($student, $meeting), ['scheduled_at' => now()->addYear()->addDay()->toIso8601String()])
-            ->assertJsonValidationErrors(['scheduled_at' => 'Pick a time within the next year.']);
+            ->patchJson($this->url($student, $meeting), ['scheduled_at' => now()->addDays(22)->toIso8601String()])
+            ->assertJsonValidationErrors(['scheduled_at' => 'Pick a date within the next 21 days.']);
 
         $this->actingAs($student)
             ->patchJson($this->url($student, $meeting), [])
