@@ -563,6 +563,14 @@ class Conversation extends Model
      *   2. this thread's student is spoken for, on some other posting — the
      *      student stops seeing the clients they did not go with.
      *
+     * Neither exclusion ever reaches a thread whose own application is
+     * Accepted (spec 2026-12-04). Once both sides have accepted each other the
+     * thread is a project of its own — a Tier II student runs up to three at
+     * once (StudentTier), and a business several — so it stays in both inboxes
+     * from that moment, the MOA still a draft or not. Before this, a student
+     * already under contract on one project accepted a second and neither side
+     * could find the second project's conversation.
+     *
      * Written as NOT EXISTS rather than whereDoesntHave so both read against
      * the conversation's own columns in one query; the inbox draws every
      * thread at once and this must not become a query per row.
@@ -573,18 +581,26 @@ class Conversation extends Model
     protected function visibleTo(Builder $query, User $user): void
     {
         $query->forParticipant($user)
-            ->whereNotExists(fn (QueryBuilder $sub) => $sub
-                ->selectRaw('1')
-                ->from('agreements')
-                ->whereColumn('agreements.project_id', 'conversations.project_id')
-                ->whereColumn('agreements.student_id', '!=', 'conversations.user_id')
-                ->where('agreements.status', AgreementStatus::Active))
-            ->whereNotExists(fn (QueryBuilder $sub) => $sub
-                ->selectRaw('1')
-                ->from('agreements')
-                ->whereColumn('agreements.student_id', 'conversations.user_id')
-                ->whereColumn('agreements.project_id', '!=', 'conversations.project_id')
-                ->where('agreements.status', AgreementStatus::Active));
+            ->where(fn (Builder $visible) => $visible
+                ->whereExists(fn (QueryBuilder $sub) => $sub
+                    ->selectRaw('1')
+                    ->from('applications')
+                    ->whereColumn('applications.project_id', 'conversations.project_id')
+                    ->whereColumn('applications.user_id', 'conversations.user_id')
+                    ->where('applications.status', ApplicationStatus::Accepted))
+                ->orWhere(fn (Builder $shopping) => $shopping
+                    ->whereNotExists(fn (QueryBuilder $sub) => $sub
+                        ->selectRaw('1')
+                        ->from('agreements')
+                        ->whereColumn('agreements.project_id', 'conversations.project_id')
+                        ->whereColumn('agreements.student_id', '!=', 'conversations.user_id')
+                        ->where('agreements.status', AgreementStatus::Active))
+                    ->whereNotExists(fn (QueryBuilder $sub) => $sub
+                        ->selectRaw('1')
+                        ->from('agreements')
+                        ->whereColumn('agreements.student_id', 'conversations.user_id')
+                        ->whereColumn('agreements.project_id', '!=', 'conversations.project_id')
+                        ->where('agreements.status', AgreementStatus::Active))));
     }
 
     /**

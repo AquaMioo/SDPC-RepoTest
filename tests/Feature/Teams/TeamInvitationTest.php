@@ -135,7 +135,11 @@ class TeamInvitationTest extends TestCase
         $this->assertStringContainsString('dashboard', implode(' ', $mail->introLines));
     }
 
-    public function test_invitation_email_for_unknown_users_uses_login_route()
+    /*
+     * An address with no account is sent to Sign Up, never Log in (spec
+     * 2026-12-04), through a signed link that fills its school email in.
+     */
+    public function test_invitation_email_for_unknown_users_uses_the_sign_up_route()
     {
         $owner = User::factory()->student()->create();
         $team = Team::factory()->create();
@@ -150,8 +154,11 @@ class TeamInvitationTest extends TestCase
 
         $mail = (new TeamInvitationNotification($invitation))->toMail((object) []);
 
-        $this->assertSame(route('login', ['invitation' => $invitation->code]), $mail->actionUrl);
-        $this->assertStringContainsString('log in', strtolower(implode(' ', $mail->introLines)));
+        $this->assertStringStartsWith(url('/register/invitation/'.$invitation->code).'?expires=', $mail->actionUrl);
+        $this->assertStringContainsString('signature=', $mail->actionUrl);
+        $this->assertSame('Sign up to join', $mail->actionText);
+        $this->assertStringContainsString('create your sdpc student account', strtolower(implode(' ', $mail->introLines)));
+        $this->assertStringNotContainsString('/login', $mail->actionUrl);
     }
 
     public function test_team_invitations_can_be_created_by_admins()

@@ -6,34 +6,36 @@ use App\Enums\ApplicationStatus;
 use App\Enums\ProjectStatus;
 use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
-use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Models\Application;
+use App\Models\Course;
 use App\Models\Project;
-use App\Models\Skill;
+use App\Models\StudentProfile;
 use App\Models\Team;
+use App\Models\TeamInvitation;
 use App\Models\User;
-use App\Notifications\Teams\AddedToTeam;
+use App\Notifications\Teams\TeamInvitation as TeamInvitationNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
-use Tests\Feature\Auth\Concerns\CompletesRegistration;
 use Tests\TestCase;
 
 /**
- * The Multi-Row Batch Team Invite on the Team tab.
+ * Add Teammates on the Team tab (spec 2026-12-04).
  *
- * The Project Manager adds up to three teammates at once — never past the
- * team's open seats — by name and school email. Every row is validated
- * before anything is written, with errors on their own row. A school email
- * nobody has registered becomes a verified student account with no password,
- * seated on the team, who signs in with a school email code; a free existing
- * student is linked through the usual join instead of duplicated. Nobody
- * added this way is the Project Manager.
+ * The team's one way to invite: Invite Member was merged into it. The Project
+ * Manager invites up to three people at once — never past the team's open
+ * seats — by "Username or Email" and an optional role; nobody types anybody's
+ * name any more. Every row is validated before anything is written, with
+ * errors on their own row. Each row becomes a team invitation: an existing
+ * student gets it in their inbox and bell and accepts it as before; an address
+ * nobody has registered is emailed a link to sign up with it. Nobody invited
+ * this way is the Project Manager, and nobody joins until they accept.
  */
 class BatchTeamInviteTest extends TestCase
 {
-    use CompletesRegistration, RefreshDatabase;
+    use RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -42,14 +44,16 @@ class BatchTeamInviteTest extends TestCase
         Notification::fake();
     }
 
-    public function test_the_project_manager_adds_three_new_teammates_at_once(): void
+    public function test_the_project_manager_invites_three_people_at_once_by_username_or_email(): void
     {
         [$manager, $team] = $this->managerAndTeam();
+        $ana = User::factory()->student()->approved()->create(['name' => 'Ana Reyes', 'email' => 'ana.reyes@sti.edu.ph']);
+        $ben = User::factory()->student()->approved()->create(['name' => 'Ben Cruz', 'email' => 'ben.cruz@sti.edu.ph']);
 
         $this->batch($manager, $team, [
-            $this->row('Ana', 'Reyes', 'Ana.Reyes@sti.edu.ph', StudentTeamRole::Programmer),
-            $this->row('Ben', 'Cruz', 'ben.cruz@sti.edu.ph', StudentTeamRole::SystemAnalyst),
-            $this->row('Cara', 'Lim', 'cara.lim@sti.edu.ph'),
+            $this->row('ana reyes', StudentTeamRole::Programmer),
+            $this->row('BEN.CRUZ@sti.edu.ph', StudentTeamRole::SystemAnalyst),
+            $this->row('cara.lim@sti.edu.ph'),
         ])->assertSessionHasNoErrors()->assertRedirect(route('teams.edit', ['team' => $team->slug]));
 
         $expected = [
@@ -59,80 +63,130 @@ class BatchTeamInviteTest extends TestCase
         ];
 
         foreach ($expected as $email => $teamRole) {
-            $student = User::query()->where('email', $email)->sole();
+            $invitation = TeamInvitation::query()->where('team_id', $team->id)->whereRaw('LOWER(email) = ?', [$email])->sole();
 
-            $this->assertSame(UserRole::Student, $student->role);
-            $this->assertSame(UserStatus::Approved, $student->status);
-            $this->assertNotNull($student->email_verified_at);
-            $this->assertNull($student->password);
-            $this->assertSame($team->id, $student->current_team_id);
-
-            $membership = $team->memberships()->where('user_id', $student->id)->sole();
-            $this->assertSame(TeamRole::Member, $membership->role);
-            $this->assertSame($teamRole, $membership->team_role);
-
-            Notification::assertSentTo($student, AddedToTeam::class);
+            $this->assertSame(TeamRole::Member, $invitation->role);
+            $this->assertSame($teamRole, $invitation->team_role);
+            $this->assertSame($manager->id, $invitation->invited_by);
+            $this->assertTrue($invitation->isPending());
         }
 
-        $this->assertSame('Ana Reyes', User::query()->where('email', 'ana.reyes@sti.edu.ph')->value('name'));
-        $this->assertSame(Team::MAX_MEMBERS, $team->members()->count());
+        /* Existing students get it as themselves — inbox and bell. */
+        Notification::assertSentTo($ana, TeamInvitationNotification::class, fn ($notification, array $channels) => $channels === ['mail', 'database']);
+        Notification::assertSentTo($ben, TeamInvitationNotification::class);
+
+        /* The unregistered address is emailed; no account is made for it. */
+        Notification::assertSentOnDemand(
+            TeamInvitationNotification::class,
+            fn ($notification, array $channels, AnonymousNotifiable $notifiable): bool => $notifiable->routes['mail'] === 'cara.lim@sti.edu.ph',
+        );
+        $this->assertNull(User::query()->where('email', 'cara.lim@sti.edu.ph')->first());
+
+        /* Nobody joins until they accept; the invitations hold the seats. */
+        $this->assertSame(1, $team->members()->count());
+        $this->assertSame(0, $team->fresh()->remainingSeats());
         $this->assertTrue($manager->is($team->fresh()->projectManager()));
     }
 
-    /**
-     * The new account signs in with "Log in with a school email code" and
-     * lands inside the team: every {current_team} route opens for them.
-     */
-    public function test_a_new_teammate_signs_in_with_a_code_and_opens_the_team(): void
+    public function test_an_invited_student_accepts_and_joins_with_the_promised_role(): void
     {
         [$manager, $team] = $this->managerAndTeam();
+        $dee = User::factory()->student()->approved()->create(['email' => 'dee@sti.edu.ph']);
+        $ownTeam = $dee->currentTeam;
 
-        $this->batch($manager, $team, [$this->row('Ana', 'Reyes', 'ana.reyes@sti.edu.ph', StudentTeamRole::Programmer)])
+        $this->batch($manager, $team, [$this->row('DEE@sti.edu.ph', StudentTeamRole::QualityAssuranceSpecialist)])
             ->assertSessionHasNoErrors();
 
-        $this->post(route('logout'));
-        $this->assertGuest();
-
-        $this->post(route('login.code'), ['email' => 'ana.reyes@sti.edu.ph'])->assertRedirect(route('login'));
-        $this->post(route('login.code.verify'), ['code' => $this->lastCodeSentTo('ana.reyes@sti.edu.ph')])->assertRedirect();
-
-        $student = User::query()->where('email', 'ana.reyes@sti.edu.ph')->sole();
-        $this->assertAuthenticatedAs($student);
-
-        /*
-         * A new account fills in its Description and skills first (spec
-         * 2026-12-03): until then the team is behind the profile.
-         */
-        $this->get(route('teams.edit', ['team' => $team->slug]))
-            ->assertRedirect(route('student.profile.edit', ['current_team' => $team->slug]));
-
-        $this->patch(route('student.profile.update', ['current_team' => $team->slug]), [
-            'biography' => 'Programmer on the team, building the inventory module.',
-            'skills' => [Skill::factory()->create(['name' => 'Laravel'])->name],
-        ])->assertSessionHasNoErrors();
-
-        $this->get(route('dashboard', ['current_team' => $team->slug]))->assertOk();
-        $this->get(route('student.board.index', ['current_team' => $team->slug]))->assertOk();
-        $this->get(route('project-management', ['current_team' => $team->slug]))->assertOk();
-        $this->get(route('teams.edit', ['team' => $team->slug]))->assertOk();
-    }
-
-    public function test_a_free_existing_student_is_linked_rather_than_duplicated(): void
-    {
-        [$manager, $team] = $this->managerAndTeam();
-        $existing = User::factory()->student()->approved()->create(['email' => 'dee@sti.edu.ph']);
-        $ownTeam = $existing->currentTeam;
-
-        $this->batch($manager, $team, [$this->row('Dee', 'Santos', 'DEE@sti.edu.ph', StudentTeamRole::QualityAssuranceSpecialist)])
-            ->assertSessionHasNoErrors();
-
+        /* No second account: the invitation is the existing one's. */
         $this->assertSame(1, User::query()->where('email', 'dee@sti.edu.ph')->count());
-        $this->assertTrue($existing->fresh()->belongsToTeam($team));
-        $this->assertSame($team->id, $existing->fresh()->current_team_id);
-        $this->assertSame(StudentTeamRole::QualityAssuranceSpecialist, $team->memberships()->where('user_id', $existing->id)->sole()->team_role);
+        $this->assertFalse($dee->fresh()->belongsToTeam($team));
+
+        $invitation = TeamInvitation::query()->where('team_id', $team->id)->sole();
+
+        $this->actingAs($dee->fresh())
+            ->post(route('invitations.accept', ['invitation' => $invitation->code]))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect();
+
+        $this->assertTrue($dee->fresh()->belongsToTeam($team));
+        $this->assertSame($team->id, $dee->fresh()->current_team_id);
+        $this->assertSame(StudentTeamRole::QualityAssuranceSpecialist, $team->memberships()->where('user_id', $dee->id)->sole()->team_role);
         /* Their solo team goes, as when accepting any team invitation. */
         $this->assertSoftDeleted($ownTeam);
-        Notification::assertSentTo($existing, AddedToTeam::class);
+    }
+
+    public function test_a_picked_suggestion_invites_that_very_account(): void
+    {
+        [$manager, $team] = $this->managerAndTeam();
+        User::factory()->student()->approved()->create(['name' => 'Juan Santos']);
+        $picked = User::factory()->student()->approved()->create(['name' => 'Juan Santos']);
+
+        /* Two students share the name: typed alone it is ambiguous... */
+        $this->batch($manager, $team, [$this->row('Juan Santos')])
+            ->assertSessionHasErrors(['members.0.username_or_email' => 'More than one student goes by “Juan Santos”. Pick the right one from the suggestions, or enter their email.']);
+
+        /* ...picked from the suggestions it is not. */
+        $this->batch($manager, $team, [$this->row('Juan Santos', StudentTeamRole::Programmer, userId: $picked->id)])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(mb_strtolower($picked->email), mb_strtolower(TeamInvitation::query()->where('team_id', $team->id)->sole()->email));
+        Notification::assertSentTo($picked, TeamInvitationNotification::class);
+    }
+
+    public function test_a_username_is_the_account_name_or_the_school_email_before_the_at(): void
+    {
+        [$manager, $team] = $this->managerAndTeam();
+        $juan = User::factory()->student()->approved()->create(['name' => 'Juan Dela Cruz', 'email' => 'jdelacruz@sti.edu.ph']);
+
+        $this->batch($manager, $team, [$this->row('JDelaCruz')])->assertSessionHasNoErrors();
+        $this->assertSame('jdelacruz@sti.edu.ph', TeamInvitation::query()->where('team_id', $team->id)->sole()->email);
+
+        $this->batch($manager, $team, [$this->row('nobody.here')])
+            ->assertSessionHasErrors(['members.0.username_or_email' => 'No student goes by “nobody.here”. Pick one from the suggestions, or enter their school email.']);
+
+        Notification::assertSentTo($juan, TeamInvitationNotification::class);
+    }
+
+    public function test_the_form_no_longer_takes_names_and_needs_a_username_or_email(): void
+    {
+        [$manager, $team] = $this->managerAndTeam();
+
+        $this->batch($manager, $team, [['first_name' => 'Ana', 'last_name' => 'Reyes', 'username_or_email' => '', 'role' => null]])
+            ->assertSessionHasErrors(['members.0.username_or_email' => 'Enter their username or school email.'])
+            ->assertSessionDoesntHaveErrors(['members.0.first_name', 'members.0.last_name']);
+
+        $this->assertSame(0, TeamInvitation::query()->count());
+    }
+
+    public function test_suggestions_list_matching_students_without_their_email(): void
+    {
+        [$manager, $team] = $this->managerAndTeam();
+        $course = Course::factory()->create(['abbreviation' => 'BSIT']);
+
+        $ana = User::factory()->student()->approved()->create(['name' => 'Ana Reyes', 'email' => 'ana.reyes@sti.edu.ph']);
+        StudentProfile::factory()->for($ana)->create(['course_id' => $course->id]);
+        $byUsername = User::factory()->student()->approved()->create(['name' => 'Rhea Santos', 'email' => 'reyesrhea@sti.edu.ph']);
+
+        $member = User::factory()->student()->approved()->create(['name' => 'Rey Member']);
+        $team->members()->attach($member, ['role' => TeamRole::Member->value, 'team_role' => StudentTeamRole::Programmer->value]);
+        $invited = User::factory()->student()->approved()->create(['name' => 'Reynaldo Invited']);
+        $team->invitations()->create(['email' => $invited->email, 'role' => TeamRole::Member, 'invited_by' => $manager->id, 'expires_at' => now()->addDays(3)]);
+        User::factory()->student()->create(['name' => 'Reyna Deactivated', 'status' => UserStatus::Deactivated]);
+        User::factory()->client()->create(['name' => 'Reyes Hardware']);
+
+        $response = $this->actingAs($manager)
+            ->getJson(route('teams.members.suggestions', ['team' => $team->slug, 'query' => 'rey']))
+            ->assertOk();
+
+        $this->assertSame([$ana->id, $byUsername->id], array_column($response->json('students'), 'id'));
+        $this->assertStringStartsWith('BSIT · ', (string) $response->json('students.0.detail'));
+        $this->assertSame(['id', 'name', 'avatarUrl', 'detail'], array_keys($response->json('students.0')));
+        $this->assertStringNotContainsString('@', $response->getContent());
+
+        /* Nothing for a single character. */
+        $this->actingAs($manager)
+            ->getJson(route('teams.members.suggestions', ['team' => $team->slug, 'query' => 'r']))
+            ->assertExactJson(['students' => []]);
     }
 
     public function test_more_rows_than_three_or_than_the_open_seats_are_refused(): void
@@ -140,22 +194,22 @@ class BatchTeamInviteTest extends TestCase
         [$manager, $team] = $this->managerAndTeam();
 
         $this->batch($manager, $team, [
-            $this->row('A', 'One', 'a1@sti.edu.ph'),
-            $this->row('B', 'Two', 'b2@sti.edu.ph'),
-            $this->row('C', 'Three', 'c3@sti.edu.ph'),
-            $this->row('D', 'Four', 'd4@sti.edu.ph'),
+            $this->row('a1@sti.edu.ph'),
+            $this->row('b2@sti.edu.ph'),
+            $this->row('c3@sti.edu.ph'),
+            $this->row('d4@sti.edu.ph'),
         ])->assertSessionHasErrors('members');
 
         $team->members()->attach(User::factory()->student()->create(), ['role' => TeamRole::Member->value]);
 
         /* Two seats left now. */
         $this->batch($manager, $team, [
-            $this->row('A', 'One', 'a1@sti.edu.ph'),
-            $this->row('B', 'Two', 'b2@sti.edu.ph'),
-            $this->row('C', 'Three', 'c3@sti.edu.ph'),
+            $this->row('a1@sti.edu.ph'),
+            $this->row('b2@sti.edu.ph'),
+            $this->row('c3@sti.edu.ph'),
         ])->assertSessionHasErrors('members');
 
-        $this->assertSame(0, User::query()->where('email', 'like', '%@sti.edu.ph')->count());
+        $this->assertSame(0, TeamInvitation::query()->count());
     }
 
     /**
@@ -166,29 +220,33 @@ class BatchTeamInviteTest extends TestCase
         [$manager, $team] = $this->managerAndTeam();
         $manager->update(['email' => 'lead@sti.edu.ph']);
         User::factory()->client()->create(['email' => 'owner@shop.edu.ph']);
+        User::factory()->student()->approved()->create(['name' => 'Twice Once', 'email' => 'twice@sti.edu.ph']);
 
         $this->batch($manager, $team, [
-            $this->row('Good', 'Row', 'good.row@sti.edu.ph'),
-            $this->row('', 'Nameless', 'nameless@sti.edu.ph'),
-            $this->row('Not', 'School', 'not.school@gmail.com'),
-        ])->assertSessionHasErrors(['members.1.first_name', 'members.2.email'])
-            ->assertSessionDoesntHaveErrors(['members.0.email', 'members.0.first_name']);
+            $this->row('good.row@sti.edu.ph'),
+            $this->row('not.school@gmail.com'),
+            $this->row('not an email@'),
+        ])->assertSessionHasErrors(['members.1.username_or_email', 'members.2.username_or_email'])
+            ->assertSessionDoesntHaveErrors(['members.0.username_or_email']);
 
+        /* The same student by name and by email is still the same student. */
         $this->batch($manager, $team, [
-            $this->row('Twice', 'Once', 'twice@sti.edu.ph'),
-            $this->row('Twice', 'Again', 'TWICE@sti.edu.ph'),
-            $this->row('A', 'Client', 'owner@shop.edu.ph'),
-        ])->assertSessionHasErrors(['members.1.email', 'members.2.email']);
+            $this->row('Twice Once'),
+            $this->row('TWICE@sti.edu.ph'),
+            $this->row('owner@shop.edu.ph'),
+        ])->assertSessionHasErrors([
+            'members.1.username_or_email' => 'This student is already in another row.',
+            'members.2.username_or_email' => 'This address belongs to a client or administrator account, not a student.',
+        ]);
 
-        $this->batch($manager, $team, [$this->row('My', 'Self', 'lead@sti.edu.ph')])
-            ->assertSessionHasErrors('members.0.email');
+        $this->batch($manager, $team, [$this->row('lead@sti.edu.ph')])
+            ->assertSessionHasErrors('members.0.username_or_email');
 
-        $this->assertNull(User::query()->where('email', 'good.row@sti.edu.ph')->first());
-        $this->assertNull(User::query()->where('email', 'twice@sti.edu.ph')->first());
+        $this->assertSame(0, TeamInvitation::query()->count());
         $this->assertSame(1, $team->members()->count());
     }
 
-    public function test_a_student_already_on_the_team_or_tied_to_another_build_is_refused(): void
+    public function test_a_student_already_on_the_team_invited_or_tied_to_another_build_is_refused(): void
     {
         [$manager, $team] = $this->managerAndTeam();
 
@@ -203,11 +261,18 @@ class BatchTeamInviteTest extends TestCase
         ]);
 
         $this->batch($manager, $team, [
-            $this->row('Mem', 'Ber', 'member@sti.edu.ph'),
-            $this->row('Bu', 'Sy', 'busy@sti.edu.ph'),
-        ])->assertSessionHasErrors(['members.0.email', 'members.1.email']);
+            $this->row('member@sti.edu.ph'),
+            $this->row('busy@sti.edu.ph'),
+        ])->assertSessionHasErrors(['members.0.username_or_email', 'members.1.username_or_email']);
+
+        $this->batch($manager, $team, [$this->row('new.one@sti.edu.ph')])->assertSessionHasNoErrors();
+
+        /* One invitation per address while it is waiting. */
+        $this->batch($manager, $team, [$this->row('NEW.ONE@sti.edu.ph')])
+            ->assertSessionHasErrors(['members.0.username_or_email' => 'An invitation has already been sent to this email address.']);
 
         $this->assertFalse($busy->fresh()->belongsToTeam($team));
+        $this->assertSame(1, TeamInvitation::query()->count());
     }
 
     public function test_roles_are_free_distinct_and_never_project_manager(): void
@@ -216,28 +281,47 @@ class BatchTeamInviteTest extends TestCase
         $team->members()->attach(User::factory()->student()->create(), ['role' => TeamRole::Member->value, 'team_role' => StudentTeamRole::SystemAnalyst->value]);
 
         $this->batch($manager, $team, [
-            $this->row('A', 'One', 'a1@sti.edu.ph', StudentTeamRole::ProjectManager),
-            $this->row('B', 'Two', 'b2@sti.edu.ph', StudentTeamRole::SystemAnalyst),
+            $this->row('a1@sti.edu.ph', StudentTeamRole::ProjectManager),
+            $this->row('b2@sti.edu.ph', StudentTeamRole::SystemAnalyst),
         ])->assertSessionHasErrors(['members.0.role', 'members.1.role']);
 
         $this->batch($manager, $team, [
-            $this->row('A', 'One', 'a1@sti.edu.ph', StudentTeamRole::Programmer),
-            $this->row('B', 'Two', 'b2@sti.edu.ph', StudentTeamRole::Programmer),
+            $this->row('a1@sti.edu.ph', StudentTeamRole::Programmer),
+            $this->row('b2@sti.edu.ph', StudentTeamRole::Programmer),
         ])->assertSessionHasErrors('members.1.role');
 
-        $this->assertSame(0, User::query()->where('email', 'like', '%@sti.edu.ph')->count());
+        $this->assertSame(0, TeamInvitation::query()->count());
     }
 
-    public function test_only_the_project_manager_batch_adds(): void
+    public function test_only_the_project_manager_invites_or_sees_suggestions(): void
     {
         [, $team] = $this->managerAndTeam();
         $member = User::factory()->student()->create();
         $team->members()->attach($member, ['role' => TeamRole::Member->value, 'team_role' => StudentTeamRole::Programmer->value]);
 
-        $this->batch($member, $team, [$this->row('Ana', 'Reyes', 'ana.reyes@sti.edu.ph')])
+        $this->batch($member, $team, [$this->row('ana.reyes@sti.edu.ph')])
             ->assertForbidden();
 
-        $this->assertNull(User::query()->where('email', 'ana.reyes@sti.edu.ph')->first());
+        $this->actingAs($member)
+            ->getJson(route('teams.members.suggestions', ['team' => $team->slug, 'query' => 'ana']))
+            ->assertForbidden();
+
+        $this->assertSame(0, TeamInvitation::query()->count());
+    }
+
+    public function test_team_settings_offer_add_teammates_and_no_longer_invite_member(): void
+    {
+        $page = (string) file_get_contents(resource_path('js/pages/teams/edit.tsx'));
+        $dialog = (string) file_get_contents(resource_path('js/components/teams/batch-invite-dialog.tsx'));
+
+        $this->assertStringContainsString('data-test="batch-invite-button"', $page);
+        $this->assertStringNotContainsString('invite-member-button', $page);
+        $this->assertStringNotContainsString('InviteMemberModal', $page);
+        $this->assertFileDoesNotExist(resource_path('js/components/invite-member-modal.tsx'));
+
+        $this->assertStringContainsString('Username or Email', $dialog);
+        $this->assertStringNotContainsString('first_name', $dialog);
+        $this->assertStringNotContainsString('last_name', $dialog);
     }
 
     /**
@@ -253,7 +337,7 @@ class BatchTeamInviteTest extends TestCase
     }
 
     /**
-     * @param  list<array<string, string|null>>  $rows
+     * @param  list<array<string, mixed>>  $rows
      */
     private function batch(User $actor, Team $team, array $rows): TestResponse
     {
@@ -261,10 +345,10 @@ class BatchTeamInviteTest extends TestCase
     }
 
     /**
-     * @return array<string, string|null>
+     * @return array<string, mixed>
      */
-    private function row(string $firstName, string $lastName, string $email, ?StudentTeamRole $role = null): array
+    private function row(string $usernameOrEmail, ?StudentTeamRole $role = null, ?int $userId = null): array
     {
-        return ['first_name' => $firstName, 'last_name' => $lastName, 'email' => $email, 'role' => $role?->value];
+        return ['username_or_email' => $usernameOrEmail, 'user_id' => $userId, 'role' => $role?->value];
     }
 }

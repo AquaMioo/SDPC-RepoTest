@@ -46,6 +46,17 @@ final class PendingSchoolEmailRegistration
     }
 
     /**
+     * Record an address proved without a code: the student opened the signed
+     * team invitation link that was mailed only to it (spec 2026-12-04,
+     * RegistrationController::invitation). The sign up screen then opens on
+     * the rest of the form with the address filled in.
+     */
+    public static function markVerifiedFor(string $email): void
+    {
+        Session::put(self::SESSION_KEY, ['email' => mb_strtolower(trim($email)), 'verified' => true]);
+    }
+
+    /**
      * The address a code is waiting on, if one is.
      */
     public static function awaitingEmail(): ?string

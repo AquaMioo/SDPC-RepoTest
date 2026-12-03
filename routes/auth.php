@@ -83,6 +83,16 @@ Route::middleware(['guest:'.$guard])->group(function () {
         ->name('register.identity.forget');
 
     /*
+     * The signed link in a team invitation mailed to an address nobody has
+     * registered (Add Teammates): straight to Sign Up with that school email
+     * filled in. The signature is checked in the controller, which explains an
+     * expired link instead of answering 403.
+     */
+    Route::get('register/invitation/{invitation}', [RegistrationController::class, 'invitation'])
+        ->middleware('throttle:20,1')
+        ->name('register.invitation');
+
+    /*
      * The Student tab: a school address, then its code, then the rest of the
      * form with no password — the order the Client tab's Google button uses.
      * Throttled like the code routes above; the per-code attempt budget in

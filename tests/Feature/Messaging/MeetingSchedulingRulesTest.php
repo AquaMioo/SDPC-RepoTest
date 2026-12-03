@@ -3,25 +3,29 @@
 namespace Tests\Feature\Messaging;
 
 use App\Enums\ApplicationStatus;
+use App\Enums\StudentTeamRole;
+use App\Enums\TeamRole;
 use App\Models\Application;
 use App\Models\Conversation;
 use App\Models\Meeting;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
 /**
- * The meeting scheduler's rules (owner, 2026-12-03).
+ * The meeting scheduler's rules.
  *
- * Three bookings per person per scheduling period — a period starts with the
- * first booking and lasts 24 hours, not until midnight; any future time at
- * any hour of the day; never in the past; at most 21 days ahead. All of it is
- * held on the server; the picker's looping wheels are checked by running the
- * real TypeScript under Node.
+ * One active scheduled meeting per project conversation, shared by everybody
+ * in it, and every conversation on its own (spec 2026-12-04; it replaced the
+ * per-person "three per 24-hour period" counter of 2026-12-03). Any future
+ * time at any hour of the day; never in the past; at most 21 days ahead. All
+ * of it is held on the server; the picker's looping wheels are checked by
+ * running the real TypeScript under Node.
  */
 class MeetingSchedulingRulesTest extends TestCase
 {
@@ -39,102 +43,202 @@ class MeetingSchedulingRulesTest extends TestCase
         ]);
     }
 
-    public function test_three_bookings_are_allowed_in_a_period_and_the_fourth_is_refused(): void
+    public function test_a_conversation_holds_one_active_scheduled_meeting_shared_by_everyone_in_it(): void
     {
-        $this->travelTo(now()->setTime(10, 0));
-        [$client, , $thread] = $this->thread();
+        Notification::fake();
 
-        foreach ([1, 2, 3] as $day) {
-            $this->book($client, $thread, now()->addDays($day))->assertCreated();
+        [$client, $student, $thread] = $this->thread();
+        $mate = $this->teammateInChat($student, $thread);
+
+        foreach ([$client, $student, $mate] as $person) {
+            $this->assertCanSchedule($person, $thread, true);
         }
 
-        $this->book($client, $thread, now()->addDays(4))
-            ->assertJsonValidationErrors([
-                'scheduled_at' => 'You have already scheduled 3 meetings in your current 24-hour scheduling period. You can schedule again from '.now()->addDay()->format('M j, Y g:i A').'.',
-            ]);
+        $this->book($student, $thread, now()->addDays(2))->assertCreated();
 
-        $this->assertSame(3, Meeting::query()->count());
+        $refusal = 'This conversation already has a scheduled meeting. Reschedule or cancel it to set a different time.';
 
-        $this->actingAs($client)
-            ->get(route('messages.show', ['current_team' => $client->currentTeam, 'conversation' => $thread->id]))
-            ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('scheduling.used', 3)
-                ->where('scheduling.remaining', 0)
-                ->where('scheduling.max', 3)
-                ->where('scheduling.maxDaysAhead', 21)
-                ->where('scheduling.resetsAt', now()->addDay()->toIso8601String()));
+        foreach ([$client, $student, $mate] as $person) {
+            $this->book($person, $thread, now()->addDays(3))->assertJsonValidationErrors(['scheduled_at' => $refusal]);
+
+            /* Everyone sees the one meeting, and nobody is offered Schedule. */
+            $this->assertCanSchedule($person, $thread, false);
+            $this->actingAs($person)
+                ->get(route('messages.show', ['current_team' => $person->currentTeam, 'conversation' => $thread->id]))
+                ->assertInertia(fn (AssertableInertia $page) => $page->has('active.meetings', 1));
+        }
+
+        $this->assertSame(1, Meeting::query()->count());
     }
 
-    public function test_the_period_resets_24_hours_after_its_first_booking_not_at_midnight(): void
+    public function test_scheduling_on_one_conversation_never_holds_up_another(): void
     {
-        $this->travelTo(now()->setTime(10, 0));
-        $start = now();
+        [$client, , $projectA] = $this->thread();
+        $projectB = $this->threadFor($client);
+
+        $this->book($client, $projectA, now()->addDay())->assertCreated();
+
+        $this->assertCanSchedule($client, $projectA, false);
+        $this->assertCanSchedule($client, $projectB, true);
+
+        $this->book($client, $projectB, now()->addDay())->assertCreated();
+
+        $this->assertSame(1, $projectA->meetings()->count());
+        $this->assertSame(1, $projectB->meetings()->count());
+    }
+
+    public function test_there_is_no_daily_counter_or_cooldown_any_more(): void
+    {
+        Notification::fake();
+
         [$client, , $thread] = $this->thread();
 
-        $this->book($client, $thread, now()->addDays(2))->assertCreated();
+        /* Book and cancel five times in a row on one conversation, within minutes. */
+        foreach (range(1, 5) as $day) {
+            $id = $this->book($client, $thread, now()->addDays($day))->assertCreated()->json('meeting.id');
 
-        $this->travelTo($start->copy()->addHours(5));
-        $this->book($client, $thread, now()->addDays(2))->assertCreated();
-        $this->book($client, $thread, now()->addDays(3))->assertCreated();
+            $this->actingAs($client)
+                ->patchJson(route('meetings.cancel', ['current_team' => $client->currentTeam, 'meeting' => $id]))
+                ->assertOk();
+        }
 
-        /* Past midnight, still inside the period that began at 10:00. */
-        $this->travelTo($start->copy()->addDay()->setTime(0, 30));
-        $this->book($client, $thread, now()->addDays(2))->assertJsonValidationErrors('scheduled_at');
+        /* And one each on four more conversations, still within the hour. */
+        foreach (range(1, 4) as $other) {
+            $this->book($client, $this->threadFor($client), now()->addDay())->assertCreated();
+        }
 
-        /* 24 hours after the first booking, a new period begins with the next one. */
-        $this->travelTo($start->copy()->addDay()->addMinute());
-        $this->book($client, $thread, now()->addDays(2))->assertCreated();
+        $this->assertSame(9, Meeting::query()->where('created_by', $client->id)->count());
 
         $this->actingAs($client)
             ->get(route('messages.show', ['current_team' => $client->currentTeam, 'conversation' => $thread->id]))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('scheduling.used', 1)
-                ->where('scheduling.remaining', 2)
-                ->where('scheduling.resetsAt', $start->copy()->addDay()->addMinute()->addDay()->toIso8601String()));
+                ->where('scheduling', ['maxDaysAhead' => 21])
+                ->where('active.canSchedule', true));
     }
 
-    public function test_the_limit_is_per_person_across_threads_and_survives_signing_out(): void
+    public function test_cancelling_the_meeting_brings_schedule_back_for_everyone(): void
     {
+        Notification::fake();
+
         [$client, $student, $thread] = $this->thread();
-        $otherThread = $this->threadFor($client);
 
-        $this->book($client, $thread, now()->addDay())->assertCreated();
-        $this->book($client, $otherThread, now()->addDay())->assertCreated();
-        $this->book($client, $thread, now()->addDays(2))->assertCreated();
+        $id = $this->book($client, $thread, now()->addDay())->assertCreated()->json('meeting.id');
 
-        /* Signing out and back in changes nothing: the count is read from the meetings table. */
-        $this->post(route('logout'));
-        $this->book($client->fresh(), $otherThread, now()->addDays(2))->assertJsonValidationErrors('scheduled_at');
-
-        /* The other side of the thread has their own three. */
-        $this->book($student, $thread, now()->addDays(3))->assertCreated();
-    }
-
-    public function test_a_cancelled_booking_still_counts_and_rescheduling_or_calling_now_does_not(): void
-    {
-        [$client, , $thread] = $this->thread();
-
-        $first = $this->book($client, $thread, now()->addDay())->assertCreated()->json('meeting.id');
-
-        $this->actingAs($client)
-            ->patchJson(route('meetings.cancel', ['current_team' => $client->currentTeam, 'meeting' => $first]))
+        $this->actingAs($student)
+            ->patchJson(route('meetings.cancel', ['current_team' => $student->currentTeam, 'meeting' => $id]))
             ->assertOk();
 
-        $second = $this->book($client, $thread, now()->addDays(2))->assertCreated()->json('meeting.id');
+        $this->assertNotNull(Meeting::query()->findOrFail($id)->cancelled_at);
 
-        $this->actingAs($client)
-            ->patchJson(route('meetings.reschedule', ['current_team' => $client->currentTeam, 'meeting' => $second]), [
-                'scheduled_at' => now()->addDays(5)->toIso8601String(),
+        foreach ([$client, $student] as $person) {
+            $this->assertCanSchedule($person, $thread, true);
+        }
+
+        $this->book($student, $thread, now()->addDays(2))->assertCreated();
+
+        /* The cancelled booking is kept as history. */
+        $this->assertSame(2, $thread->meetings()->count());
+    }
+
+    public function test_rescheduling_moves_the_one_meeting_rather_than_adding_another(): void
+    {
+        Notification::fake();
+
+        [$client, $student, $thread] = $this->thread();
+
+        $id = $this->book($client, $thread, now()->addDay())->assertCreated()->json('meeting.id');
+        $moved = now()->addDays(4)->setTime(15, 0);
+
+        $this->actingAs($student)
+            ->patchJson(route('meetings.reschedule', ['current_team' => $student->currentTeam, 'meeting' => $id]), [
+                'scheduled_at' => $moved->toIso8601String(),
             ])
             ->assertOk();
 
-        /* A call started now is not a booking. */
-        $this->actingAs($client)
-            ->postJson(route('meetings.store', ['current_team' => $client->currentTeam, 'conversation' => $thread]))
-            ->assertCreated();
+        $this->assertSame(1, $thread->meetings()->count());
+        $this->assertTrue(Meeting::query()->findOrFail($id)->scheduled_at->equalTo($moved));
 
-        $this->book($client, $thread, now()->addDays(3))->assertCreated();
-        $this->book($client, $thread, now()->addDays(4))->assertJsonValidationErrors('scheduled_at');
+        foreach ([$client, $student] as $person) {
+            $this->assertCanSchedule($person, $thread, false);
+            $this->actingAs($person)
+                ->get(route('messages.show', ['current_team' => $person->currentTeam, 'conversation' => $thread->id]))
+                ->assertInertia(fn (AssertableInertia $page) => $page
+                    ->has('active.meetings', 1)
+                    ->where('active.meetings.0.id', $id)
+                    ->where('active.meetings.0.scheduledAt', $moved->toIso8601String()));
+        }
+    }
+
+    public function test_a_meeting_nobody_joined_frees_the_conversation_once_its_time_has_passed(): void
+    {
+        [$client, , $thread] = $this->thread();
+        $at = now()->addDay()->setTime(14, 0);
+
+        $first = $this->book($client, $thread, $at)->assertCreated()->json('meeting.id');
+
+        /* Still on the thread for somebody running late, so still the one booking. */
+        $this->travelTo($at->copy()->addMinutes(30));
+        $this->assertCanSchedule($client, $thread, false);
+
+        /* Past the hour of grace it is over, and the conversation can book again. */
+        $this->travelTo($at->copy()->addMinutes(Meeting::LATE_GRACE_MINUTES + 1));
+        $this->assertCanSchedule($client, $thread, true);
+
+        $this->book($client, $thread, now()->addDay())->assertCreated();
+
+        $this->assertDatabaseHas('meetings', ['id' => $first]);
+        $this->assertSame(2, $thread->meetings()->count());
+    }
+
+    public function test_a_booked_call_somebody_joined_holds_the_conversation_until_it_ends(): void
+    {
+        [$client, $student, $thread] = $this->thread();
+        $at = now()->addDay()->setTime(14, 0);
+
+        $id = $this->book($client, $thread, $at)->assertCreated()->json('meeting.id');
+
+        $this->travelTo($at->copy()->addMinutes(5));
+
+        $this->actingAs($student)
+            ->postJson(route('meetings.token', ['current_team' => $student->currentTeam, 'meeting' => $id]))
+            ->assertOk();
+
+        /* Running, long past nothing: still the conversation's meeting. */
+        $this->travelTo($at->copy()->addMinutes(Meeting::LATE_GRACE_MINUTES + 10));
+        $this->actingAs($student)
+            ->postJson(route('meetings.heartbeat', ['current_team' => $student->currentTeam, 'meeting' => $id]))
+            ->assertNoContent();
+        $this->assertCanSchedule($client, $thread, false);
+
+        /* The last person leaves: the call has ended, and Schedule is back. */
+        $this->actingAs($student)
+            ->patchJson(route('meetings.leave', ['current_team' => $student->currentTeam, 'meeting' => $id]))
+            ->assertOk();
+
+        $this->assertNotNull(Meeting::query()->findOrFail($id)->ended_at);
+        $this->assertCanSchedule($client, $thread, true);
+    }
+
+    public function test_a_second_booking_waiting_on_the_lock_is_refused_once_the_first_has_landed(): void
+    {
+        [$client, $student, $thread] = $this->thread();
+
+        /*
+         * Two members pressing Send invitation together: the store runs
+         * under a lock on the conversation row, so whichever is second finds
+         * the first one's meeting already there. Simulated here by landing
+         * the first one directly, then sending the second.
+         */
+        Meeting::factory()->create([
+            'conversation_id' => $thread->id,
+            'created_by' => $client->id,
+            'scheduled_at' => now()->addDay(),
+            'started_at' => null,
+        ]);
+
+        $this->book($student, $thread, now()->addDays(2))->assertJsonValidationErrors('scheduled_at');
+
+        $this->assertSame(1, $thread->meetings()->count());
     }
 
     public function test_any_hour_of_the_day_may_be_booked_but_never_a_past_moment(): void
@@ -144,7 +248,8 @@ class MeetingSchedulingRulesTest extends TestCase
         [$client, , $thread] = $this->thread();
 
         $this->book($client, $thread, now()->addMinutes(10))->assertCreated();
-        $this->book($client, $thread, now()->addDay()->setTime(3, 15))->assertCreated();
+        /* A conversation holds one booking at a time, so the next goes on another. */
+        $this->book($client, $this->threadFor($client), now()->addDay()->setTime(3, 15))->assertCreated();
 
         $this->book($client, $thread, now()->subMinute())
             ->assertJsonValidationErrors(['scheduled_at' => 'Pick a time in the future.']);
@@ -193,7 +298,7 @@ class MeetingSchedulingRulesTest extends TestCase
         [$client, , $thread] = $this->thread();
 
         $this->book($client, $thread, now()->addDays(21)->setTime(22, 0))->assertCreated();
-        $id = $this->book($client, $thread, now()->addDays(2))->assertCreated()->json('meeting.id');
+        $id = $this->book($client, $this->threadFor($client), now()->addDays(2))->assertCreated()->json('meeting.id');
 
         $this->book($client, $thread, now()->addDays(22)->setTime(0, 15))
             ->assertJsonValidationErrors(['scheduled_at' => 'Pick a date within the next 21 days.']);
@@ -286,7 +391,8 @@ class MeetingSchedulingRulesTest extends TestCase
 
         $this->assertStringNotContainsString('type="datetime-local"', $page);
         $this->assertSame(2, substr_count($page, '<MeetingTimePicker'));
-        $this->assertStringContainsString('data-test="meeting-limit-reached"', $page);
+        /* The per-person counter's screen is gone with the counter. */
+        $this->assertStringNotContainsString('data-test="meeting-limit-reached"', $page);
         $this->assertStringContainsString("min={1}\n                    max={12}", $picker);
         $this->assertStringContainsString("min={0}\n                    max={59}", $picker);
         $this->assertStringContainsString('min={bounds.min}', $picker);
@@ -320,6 +426,38 @@ class MeetingSchedulingRulesTest extends TestCase
         $this->assertTrue($result->successful(), $result->errorOutput());
 
         return json_decode($result->output(), true);
+    }
+
+    /**
+     * Whether the conversation offers this person Schedule right now.
+     */
+    private function assertCanSchedule(User $person, Conversation $thread, bool $expected): void
+    {
+        $this->actingAs($person)
+            ->get(route('messages.show', ['current_team' => $person->currentTeam, 'conversation' => $thread->id]))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('active.canSchedule', $expected));
+    }
+
+    /**
+     * A teammate of the thread's student, invited into its group chat.
+     */
+    private function teammateInChat(User $student, Conversation $thread): User
+    {
+        $team = $student->currentTeam;
+        $mate = User::factory()->student()->approved()->create();
+
+        $team->memberships()->create([
+            'user_id' => $mate->id,
+            'role' => TeamRole::Member,
+            'team_role' => StudentTeamRole::Programmer,
+        ]);
+        $mate->switchTeam($team);
+
+        $thread->forceFill(['student_team_id' => $team->id])->save();
+        $thread->members()->attach($mate->id, ['invited_by' => $student->id]);
+
+        return $mate->fresh();
     }
 
     private function book(User $user, Conversation $thread, mixed $at): TestResponse

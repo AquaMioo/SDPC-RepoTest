@@ -2,6 +2,7 @@
 paths:
   - app/Http/Controllers/Client/StudentProfileController.php
   - app/Http/Controllers/Client/RecruitController.php
+  - app/Http/Controllers/Client/ProjectController.php
 ---
 
 # Client
@@ -14,3 +15,6 @@ matchableProjects (and contextProject for ?project=) is Project::forTeam(current
 
 ## An applicant is answered, not invited; the client view shows education and languages (2026-12-03)
 pendingApplications = the student's own (source Applied) Pending/Shortlisted applications to this business (Application::awaitsClientDecision). While any exists, client/students/show.tsx replaces the Invite panel with Accept/Reject for them (applications.update, red styles from lib/application-review.ts, shared with the applicants screen), and InviteStudentRequest refuses inviting that student to ANY of the business's postings. Message buttons on that screen show only for Accepted links. The applicants screen has Accept/Reject only — no Shortlist or Message (the backend still accepts 'shortlisted' for old rows). The payload carries student.educations and student.languages from the student's own profile.
+
+## Archived postings: editable, stay archived, Unarchive restores (2026-12-04)
+ProjectPolicy::update allows Archived; SaveProject keeps an Archived posting Archived (and its published_at) whatever status the edit form sends. PATCH projects.unarchive (ProjectPolicy::unarchive): published_at null → Draft, else SaveProject::resolveStatus(PendingReview) (Open while auto-approve) with applications_open = true; refused with an error toast if UniquePostingTitle finds a live posting with the same title. Archived postings stay off Get Client (publiclyVisible), and InviteStudentRequest + RespondToInvitation::accept refuse them server-side. toDetail sends isArchived.

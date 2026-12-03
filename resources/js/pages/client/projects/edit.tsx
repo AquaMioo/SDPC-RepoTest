@@ -102,6 +102,18 @@ export default function EditProject({ project, categories }: Props) {
                         </span>
                     )}
 
+                    {/* Saving never unarchives (spec 2026-12-04). */}
+                    {project.status === 'archived' && (
+                        <span
+                            className="mr-auto text-[12.5px] text-muted-foreground"
+                            data-test="archived-edit-notice"
+                        >
+                            This posting is archived. Saving keeps it archived;
+                            unarchive it from the posting page to show it to
+                            students again.
+                        </span>
+                    )}
+
                     <Button
                         type="submit"
                         variant={isDraft ? 'secondary' : 'default'}

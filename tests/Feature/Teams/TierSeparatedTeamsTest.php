@@ -104,39 +104,46 @@ class TierSeparatedTeamsTest extends TestCase
 
         $this->actingAs($leader)
             ->post(route('teams.members.batch', ['team' => $leader->currentTeam->slug]), ['members' => [
-                ['first_name' => 'Vera', 'last_name' => 'Tan', 'email' => $veteran->email, 'role' => null],
+                ['username_or_email' => $veteran->email, 'role' => null],
             ]])
-            ->assertSessionHasErrors('members.0.email');
+            ->assertSessionHasErrors('members.0.username_or_email');
 
         $this->assertFalse($veteran->fresh()->belongsToTeam($leader->currentTeam));
     }
 
-    public function test_a_tier_two_team_cannot_create_new_accounts_through_the_batch_invite(): void
+    /*
+     * Add Teammates no longer creates accounts (spec 2026-12-04): an address
+     * nobody has registered is invited to sign up, and that sign up is a new
+     * Tier I account — so a Tier II team still cannot invite one.
+     */
+    public function test_a_tier_two_team_cannot_invite_an_unregistered_address_through_add_teammates(): void
     {
         $leader = $this->tierTwo();
 
         $this->actingAs($leader)
             ->post(route('teams.members.batch', ['team' => $leader->currentTeam->slug]), ['members' => [
-                ['first_name' => 'Nina', 'last_name' => 'Cruz', 'email' => 'nina.cruz@sti.edu.ph', 'role' => null],
+                ['username_or_email' => 'nina.cruz@sti.edu.ph', 'role' => null],
             ]])
             ->assertSessionHasErrors([
-                'members.0.email' => 'A new account starts at Tier I, but your team is Tier II. Tier I and Tier II students cannot be on the same team, so you can only add Tier II students.',
+                'members.0.username_or_email' => 'A new account starts at Tier I, but your team is Tier II. Tier I and Tier II students cannot be on the same team, so you can only add Tier II students.',
             ]);
 
+        $this->assertDatabaseMissing('team_invitations', ['email' => 'nina.cruz@sti.edu.ph']);
         $this->assertDatabaseMissing('users', ['email' => 'nina.cruz@sti.edu.ph']);
     }
 
-    public function test_a_tier_one_team_still_creates_new_accounts_through_the_batch_invite(): void
+    public function test_a_tier_one_team_still_invites_unregistered_addresses_through_add_teammates(): void
     {
         $leader = User::factory()->student()->approved()->create();
 
         $this->actingAs($leader)
             ->post(route('teams.members.batch', ['team' => $leader->currentTeam->slug]), ['members' => [
-                ['first_name' => 'Nina', 'last_name' => 'Cruz', 'email' => 'nina.cruz@sti.edu.ph', 'role' => null],
+                ['username_or_email' => 'nina.cruz@sti.edu.ph', 'role' => null],
             ]])
             ->assertSessionHasNoErrors();
 
-        $this->assertTrue(User::query()->where('email', 'nina.cruz@sti.edu.ph')->sole()->belongsToTeam($leader->currentTeam));
+        $this->assertDatabaseHas('team_invitations', ['team_id' => $leader->current_team_id, 'email' => 'nina.cruz@sti.edu.ph']);
+        $this->assertDatabaseMissing('users', ['email' => 'nina.cruz@sti.edu.ph']);
     }
 
     /**

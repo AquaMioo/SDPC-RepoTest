@@ -5,7 +5,6 @@ namespace App\Listeners;
 use App\Models\User;
 use App\Notifications\Auth\AccountAccessBlocked;
 use App\Notifications\Auth\EmailOneTimePassword;
-use App\Notifications\Teams\AddedToTeam;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Notifications\Events\NotificationSending;
@@ -20,8 +19,9 @@ use Illuminate\Notifications\Events\NotificationSending;
  * (User::syncProfileCompletion) notifications flow again with no other step.
  *
  * Only what keeps the account itself usable still goes out: sign-in and
- * verification codes, a password reset, the "someone tried to sign in" alert,
- * and the email telling a teammate created by the batch invite how to log in.
+ * verification codes, a password reset, and the "someone tried to sign in"
+ * alert. (The batch invite's "how to log in" email went with the accounts it
+ * used to create, 2026-12-04: Add Teammates only sends invitations now.)
  *
  * Picked up by event discovery, like the other listeners in this directory.
  */
@@ -35,7 +35,6 @@ class SuppressNotificationsUntilProfileComplete
     private const ALWAYS_SENT = [
         EmailOneTimePassword::class,
         AccountAccessBlocked::class,
-        AddedToTeam::class,
         ResetPassword::class,
         VerifyEmail::class,
     ];

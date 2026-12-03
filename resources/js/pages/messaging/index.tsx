@@ -95,16 +95,8 @@ type Props = {
     videoEnabled: boolean;
     group: GroupState;
     threads: Thread[];
-    /**
-     * This person's booking limits (App\Support\MeetingScheduling): three
-     * per 24-hour scheduling period, dates up to 21 days ahead.
-     */
+    /** The booking window (App\Support\MeetingScheduling): dates up to 21 days ahead. */
     scheduling: {
-        used: number;
-        max: number;
-        remaining: number;
-        /** When the current period ends; null while none is running. */
-        resetsAt: string | null;
         maxDaysAhead: number;
     };
     active: {
@@ -117,6 +109,12 @@ type Props = {
             scheduledFor: string | null;
             isMine: boolean;
         }[];
+        /**
+         * False while the conversation holds its one active scheduled
+         * meeting (spec 2026-12-04): Schedule is hidden for everyone in it
+         * until that meeting is cancelled or over.
+         */
+        canSchedule: boolean;
         /** A call somebody is in right now, and who. */
         call: { id: number; people: string[] } | null;
         /**
@@ -185,16 +183,6 @@ function noticeTime(iso: string | null): string {
               hour: 'numeric',
               minute: '2-digit',
           });
-}
-
-/** When the current scheduling period ends, on the viewer's clock. */
-function resetTime(iso: string): string {
-    return new Date(iso).toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-    });
 }
 
 type Reaction = { emoji: string; count: number; reacted: boolean };
@@ -326,11 +314,11 @@ export default function Messages({
     );
 
     /*
-     * Three bookings per 24-hour scheduling period. The server holds the
-     * count; the thread's poll re-reads it, so the form opens again by itself
-     * once the period has run out.
+     * One active scheduled meeting per conversation. The server decides it;
+     * the thread's channel and poll re-read it, so Schedule comes back by
+     * itself once the meeting is cancelled or over.
      */
-    const schedulingLocked = schedulingLimit.remaining <= 0;
+    const canSchedule = active?.canSchedule ?? false;
 
     /* The running call to offer, unless this person waved it away. */
     const runningCall =
@@ -440,7 +428,7 @@ export default function Messages({
         if (
             active === null ||
             callBusy ||
-            schedulingLocked ||
+            !canSchedule ||
             meetingTimeProblem(scheduledAt) !== null
         ) {
             return;
@@ -464,7 +452,10 @@ export default function Messages({
             );
 
             if (!response.ok) {
-                /* Refused — a past time, past 21 days, or the period's limit. */
+                /*
+                 * Refused — a past time, past 21 days, or somebody in the
+                 * conversation booked its one meeting first.
+                 */
                 const body = await response.json().catch(() => null);
 
                 toast.error(
@@ -473,7 +464,7 @@ export default function Messages({
                         'The call could not be scheduled.',
                 );
 
-                router.reload({ only: ['scheduling'] });
+                router.reload({ only: ['active'] });
 
                 return;
             }
@@ -481,8 +472,8 @@ export default function Messages({
             setScheduling(false);
             setScheduledAt('');
 
-            /* The booked call belongs in the thread, and the period's count moved. */
-            router.reload({ only: ['active', 'scheduling'] });
+            /* The booked call belongs in the thread, and it now holds the slot. */
+            router.reload({ only: ['active'] });
         } finally {
             setCallBusy(false);
         }
@@ -1302,24 +1293,29 @@ export default function Messages({
                                         </Btn>
                                     )}
 
-                                    {videoEnabled && !active.chatLock && (
-                                        <Btn
-                                            variant="ghost"
-                                            onClick={() => {
-                                                setScheduledAt(
-                                                    defaultMeetingTime(),
-                                                );
-                                                setScheduling(!scheduling);
-                                            }}
-                                            title="Invite them to a call later"
-                                        >
-                                            <CalendarPlusIcon />
-                                            Schedule
-                                        </Btn>
-                                    )}
+                                    {/* Hidden for everyone while the
+                                        conversation's one meeting is booked. */}
+                                    {videoEnabled &&
+                                        !active.chatLock &&
+                                        canSchedule && (
+                                            <Btn
+                                                variant="ghost"
+                                                data-test="meeting-schedule"
+                                                onClick={() => {
+                                                    setScheduledAt(
+                                                        defaultMeetingTime(),
+                                                    );
+                                                    setScheduling(!scheduling);
+                                                }}
+                                                title="Invite them to a call later"
+                                            >
+                                                <CalendarPlusIcon />
+                                                Schedule
+                                            </Btn>
+                                        )}
                                 </div>
 
-                                {scheduling && (
+                                {scheduling && canSchedule && (
                                     <div
                                         style={{
                                             display: 'flex',
@@ -1337,36 +1333,16 @@ export default function Messages({
                                         >
                                             Meet at
                                         </label>
-                                        {schedulingLocked ? (
-                                            <span
-                                                data-test="meeting-limit-reached"
-                                                style={{
-                                                    flex: 1,
-                                                    fontSize: 12.5,
-                                                    color: 'var(--color-destructive)',
-                                                }}
-                                            >
-                                                You have already scheduled{' '}
-                                                {schedulingLimit.max} meetings
-                                                in your current 24-hour
-                                                scheduling period.
-                                                {schedulingLimit.resetsAt
-                                                    ? ` You can schedule again from ${resetTime(schedulingLimit.resetsAt)}.`
-                                                    : ''}
-                                            </span>
-                                        ) : (
-                                            <MeetingTimePicker
-                                                id="meeting-at"
-                                                value={scheduledAt}
-                                                onChange={setScheduledAt}
-                                            />
-                                        )}
+                                        <MeetingTimePicker
+                                            id="meeting-at"
+                                            value={scheduledAt}
+                                            onChange={setScheduledAt}
+                                        />
                                         <Btn
                                             variant="secondary"
                                             onClick={scheduleCall}
                                             disabled={
                                                 callBusy ||
-                                                schedulingLocked ||
                                                 meetingTimeProblem(
                                                     scheduledAt,
                                                 ) !== null
@@ -1380,21 +1356,17 @@ export default function Messages({
                                         >
                                             Cancel
                                         </Btn>
-                                        {!schedulingLocked && (
-                                            <span
-                                                data-test="meeting-schedule-help"
-                                                style={{
-                                                    width: '100%',
-                                                    fontSize: 11.5,
-                                                    color: MUTED(60),
-                                                }}
-                                            >
-                                                {meetingTimeProblem(
-                                                    scheduledAt,
-                                                ) ??
-                                                    `Any future time up to ${schedulingLimit.maxDaysAhead} days ahead. ${schedulingLimit.remaining} of ${schedulingLimit.max} meetings left in your current 24-hour scheduling period.`}
-                                            </span>
-                                        )}
+                                        <span
+                                            data-test="meeting-schedule-help"
+                                            style={{
+                                                width: '100%',
+                                                fontSize: 11.5,
+                                                color: MUTED(60),
+                                            }}
+                                        >
+                                            {meetingTimeProblem(scheduledAt) ??
+                                                `Any future time up to ${schedulingLimit.maxDaysAhead} days ahead.`}
+                                        </span>
                                     </div>
                                 )}
 

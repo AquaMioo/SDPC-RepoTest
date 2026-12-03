@@ -4,6 +4,7 @@ namespace App\Http\Requests\Client;
 
 use App\Enums\ApplicationSource;
 use App\Enums\ApplicationStatus;
+use App\Enums\ProjectStatus;
 use App\Enums\TeamPermission;
 use App\Enums\UserRole;
 use App\Models\Application;
@@ -65,6 +66,22 @@ class InviteStudentRequest extends FormRequest
     {
         $validator->after(function (Validator $validator): void {
             if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            /*
+             * An archived posting is off the student board, and invitations to
+             * it are refused here as well (spec 2026-12-04) — hiding it from
+             * the screen's list alone would leave the door open to a crafted
+             * request. Unarchiving it makes it invitable again.
+             */
+            $project = $this->route('project');
+
+            if ($project instanceof Project && $project->status === ProjectStatus::Archived) {
+                $validator->errors()->add('user_id', __('“:project” is archived. Unarchive it before inviting students to it.', [
+                    'project' => $project->title,
+                ]));
+
                 return;
             }
 

@@ -10,7 +10,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Actions/Agreements/** | .ai/rules/agreements.md |
 | app/Notifications/** | .ai/rules/app-notifications.md |
 | app/Http/Controllers/Auth/RegistrationController.php, app/Http/Controllers/Auth/AccountAppealController.php, app/Http/Middleware/EnsureAccountIsNotMonitored.php, app/Http/Middleware/**, app/Http/Controllers/Auth/** | .ai/rules/auth.md |
-| app/Http/Controllers/Client/StudentProfileController.php, app/Http/Controllers/Client/RecruitController.php | .ai/rules/client.md |
+| app/Http/Controllers/Client/StudentProfileController.php, app/Http/Controllers/Client/RecruitController.php, app/Http/Controllers/Client/ProjectController.php | .ai/rules/client.md |
 | resources/js/components/agreements/** | .ai/rules/components-agreements.md |
 | resources/js/components/messaging/** | .ai/rules/components-messaging.md |
 | resources/js/components/** | .ai/rules/components.md |
@@ -47,7 +47,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/Matching/SkillInference.php | .ai/rules/services-matching.md |
 | app/Http/Controllers/Settings/** | .ai/rules/settings.md |
 | app/Http/Controllers/Student/**, app/Http/Controllers/Student/StudentEducationController.php, app/Http/Controllers/Student/LinkedGoogleAccountController.php | .ai/rules/student.md |
-| app/Support/StudentTier.php | .ai/rules/support.md |
+| app/Support/StudentTier.php, app/Support/MeetingScheduling.php | .ai/rules/support.md |
 | app/Actions/Teams/** | .ai/rules/teams.md |
 | resources/js/types/client.ts | .ai/rules/types.md |
 | app/Services/Verification/** | .ai/rules/verification.md |

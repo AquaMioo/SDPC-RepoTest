@@ -14,3 +14,6 @@ In tests, invite a real `User::factory()->student()` and give each invitation a 
 
 ## Order team rosters explicitly
 The unique (team_id, team_role) index lets the database answer `where team_id = ?` in index order — unassigned members (NULL team_role) first, the Project Manager later. Any roster where order matters must say orderBy('team_members.id') (TeamController::edit does; AvatarEverywhereTest caught it).
+
+## Add Teammates may invite unregistered addresses (2026-12-04)
+"A team invitation needs a real student account" (RegisteredStudent) still holds for the old teams.invitations.store endpoint, which no screen calls any more. Add Teammates (TeamMemberController::batchStore) invites registered students AND unregistered school emails (SchoolEmailAddress + NotDisposableEmail, Tier I only); the latter are mailed a signed sign-up link. See .ai/rules/teams.md and .ai/rules/auth.md.

@@ -12,11 +12,13 @@ use App\Models\Project;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Client\ProjectStatusChanged;
+use App\Rules\UniquePostingTitle;
 use App\Services\Recommendation\RecommendationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -215,6 +217,46 @@ class ProjectController extends Controller
     }
 
     /**
+     * Bring an archived posting back (spec 2026-12-04).
+     *
+     * It returns through the ordinary publishing workflow rather than to a
+     * remembered status: a posting that was published goes back through
+     * SaveProject::resolveStatus — straight to Open while postings are
+     * auto-approved, so it is on the student board again with applications
+     * open — and one archived as a draft, never published, is a draft again.
+     * Archiving set aside the duplicate-title check (UniquePostingTitle counts
+     * only unfinished postings), so it is asked again here.
+     */
+    public function unarchive(Team $currentTeam, Project $project, SaveProject $saveProject): RedirectResponse
+    {
+        Gate::authorize('unarchive', $project);
+
+        $duplicate = Validator::make(
+            ['title' => $project->title],
+            ['title' => [new UniquePostingTitle($project->team, $project->id)]],
+        );
+
+        if ($duplicate->fails()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => $duplicate->errors()->first('title')]);
+
+            return back();
+        }
+
+        $project->update([
+            'status' => $project->published_at === null
+                ? ProjectStatus::Draft
+                : $saveProject->resolveStatus(ProjectStatus::PendingReview),
+            'applications_open' => true,
+        ]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $project->status === ProjectStatus::Open
+            ? __('Project unarchived. Students can see it again under Get Client.')
+            : __('Project unarchived. It is :status again.', ['status' => mb_strtolower($project->status->label())])]);
+
+        return back();
+    }
+
+    /**
      * Copy a posting into a new draft.
      */
     public function duplicate(Request $request, Team $currentTeam, Project $project, DuplicateProject $duplicateProject): RedirectResponse
@@ -291,6 +333,8 @@ class ProjectController extends Controller
             'isEditable' => $project->status->isEditable(),
             /* A running or delivered build ends through Complete project only. */
             'isArchivable' => $project->status->isArchivable(),
+            /* Off the student board; editable, and offered Unarchive. */
+            'isArchived' => $project->status === ProjectStatus::Archived,
             /* A draft is client-only, and saying so is half the fix. */
             'isDraft' => $project->status === ProjectStatus::Draft,
             'applicationsOpen' => $project->applications_open,

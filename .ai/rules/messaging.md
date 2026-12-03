@@ -64,3 +64,6 @@ PATCH meetings.cancel (any participant, only a booked call not started/ended) st
 
 ## Booking limit: 3 per rolling 24-hour scheduling period, read from the meetings table (2026-12-03)
 App\Support\MeetingScheduling holds the scheduler's limits. periodFor() walks the person's own bookings (created_by, scheduled_at not null, by created_at): a period starts at a booking made ≥24 h after the current period's start and lasts 24 h from it — never a midnight reset. MeetingController::store refuses the 4th booking in a period (ValidationException on scheduled_at, under a lock on the user row). Cancelled bookings still count; rescheduling and instant calls (no scheduled_at) never do. No new table or column: nothing in the browser can reset it. ConversationController shares 'scheduling' (forScreen) for the form; the thread's usePoll re-reads it.
+
+## SUPERSEDED: "Booking limit: 3 per rolling 24-hour scheduling period" (2026-12-04)
+The per-person 3-per-24h counter above was removed on 2026-12-04. Booking is now one active scheduled meeting per conversation, checked in store() by MeetingScheduling::refusal($conversation) under a lock on the conversation row — see .ai/rules/support.md (Meeting::activeBooking, active.canSchedule).

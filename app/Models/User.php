@@ -166,6 +166,27 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
+     * Whether this is a student account a teammate made for them that they never finished.
+     *
+     * Before 2026-12-04, Add Teammates turned a school email nobody had
+     * registered into a passwordless account seated on the inviter's team.
+     * Nobody ever chose its password or its owner's own name for it. Such an
+     * account has no password, no Google or Microsoft sign-in, and owns no
+     * team (registration always makes one). Its owner completes it on the
+     * sign up screen, proving the address the usual way, and keeps its team
+     * and role (RegistrationController, FinishInvitedAccount).
+     */
+    public function awaitsRegistration(): bool
+    {
+        return $this->isStudent()
+            && ! $this->isDeactivated()
+            && $this->password === null
+            && $this->google_id === null
+            && $this->microsoft_id === null
+            && ! $this->ownedTeams()->exists();
+    }
+
+    /**
      * Determine if the student still has to complete their profile.
      *
      * A student needs a Description and at least one skill before the rest

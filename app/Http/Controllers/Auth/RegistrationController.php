@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Actions\Fortify\CreateNewUser;
+use App\Actions\Fortify\FinishInvitedAccount;
 use App\Enums\LegalDocument;
 use App\Enums\OneTimePasswordPurpose;
 use App\Enums\UserRole;
@@ -10,6 +11,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Models\School;
 use App\Models\TeamInvitation;
+use App\Models\User;
 use App\Services\Verification\OneTimePasswordService;
 use App\Support\PendingGoogleRegistration;
 use App\Support\PendingMicrosoftRegistration;
@@ -48,6 +50,7 @@ class RegistrationController extends Controller
     public function __construct(
         private readonly OneTimePasswordService $passwords,
         private readonly CreateNewUser $createUser,
+        private readonly FinishInvitedAccount $finishAccount,
     ) {}
 
     /**
@@ -121,6 +124,21 @@ class RegistrationController extends Controller
     public function store(RegisterRequest $request): RedirectResponse
     {
         if (PendingMicrosoftRegistration::exists() || PendingSchoolEmailRegistration::exists()) {
+            /*
+             * The proved school address may belong to an account a teammate
+             * made before its owner signed up (User::awaitsRegistration). That
+             * account is completed — their name, their password — rather than
+             * refused as taken, and keeps its team and role.
+             */
+            $unfinished = $this->unfinishedAccount();
+
+            if ($unfinished !== null) {
+                return $this->finishInvitedAccount($unfinished, [
+                    ...$request->validated(),
+                    'password_confirmation' => $request->input('password_confirmation'),
+                ]);
+            }
+
             try {
                 /*
                  * A school-email student may choose a password on this step.
@@ -174,6 +192,60 @@ class RegistrationController extends Controller
         $this->passwords->send($email, OneTimePasswordPurpose::Registration);
 
         return to_route('register.verify');
+    }
+
+    /**
+     * Open the sign up screen from a team invitation email (spec 2026-12-04).
+     *
+     * Add Teammates mails an address nobody has registered a signed link to
+     * here. Opening it proves the address exactly as the Student tab's code
+     * would — the signature exists only in that inbox — so the screen opens on
+     * the rest of the form with the school email filled in and locked: the
+     * student types their first and last name and a password. ?invitation
+     * keeps the team's name on the screen throughout, and the invitation
+     * itself (team and role) waits on their dashboard once the account exists.
+     *
+     * An address that already has a finished account goes to Log in with the
+     * invitation instead; an expired, used or tampered link back to Sign Up
+     * with a toast.
+     */
+    public function invitation(Request $request, TeamInvitation $invitation): RedirectResponse
+    {
+        if (! $request->hasValidRelativeSignature() || ! $invitation->isPending()) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('This invitation link has expired or has already been used. Ask your Project Manager to invite you again.'),
+            ]);
+
+            return to_route('register');
+        }
+
+        $email = mb_strtolower(trim($invitation->email));
+        $account = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+
+        if ($account !== null && ! $account->awaitsRegistration()) {
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('You already have an SDPC account. Log in to accept the invitation.'),
+            ]);
+
+            return to_route('login', ['invitation' => $invitation->code]);
+        }
+
+        /* One sign up at a time, as on the Student tab (SchoolEmailCodeController::send). */
+        $awaiting = PendingSchoolEmailRegistration::awaitingEmail();
+
+        if ($awaiting !== null) {
+            $this->passwords->forget($awaiting, OneTimePasswordPurpose::Registration);
+        }
+
+        PendingGoogleRegistration::forget();
+        PendingMicrosoftRegistration::forget();
+        PendingRegistration::forget();
+
+        PendingSchoolEmailRegistration::markVerifiedFor($email);
+
+        return to_route('register', ['invitation' => $invitation->code]);
     }
 
     /**
@@ -356,6 +428,48 @@ class RegistrationController extends Controller
         return $response instanceof RedirectResponse
             ? $response
             : redirect()->intended((string) config('fortify.home'));
+    }
+
+    /**
+     * Complete an account a teammate made, sign its owner in, and send them on.
+     *
+     * Signed in through the same response as a new sign up, so they land where
+     * any student does (their profile first, then the dashboard, where any
+     * invitation waiting on the address is offered).
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function finishInvitedAccount(User $account, array $payload): RedirectResponse
+    {
+        $user = $this->finishAccount->handle($account, $payload);
+
+        PendingRegistration::forget();
+
+        Auth::login($user);
+
+        request()->session()->regenerate();
+
+        $response = app(RegisterResponse::class)->toResponse(request());
+
+        return $response instanceof RedirectResponse
+            ? $response
+            : redirect()->intended((string) config('fortify.home'));
+    }
+
+    /**
+     * The unfinished account (User::awaitsRegistration) behind the proved school address, if any.
+     */
+    private function unfinishedAccount(): ?User
+    {
+        $email = PendingSchoolEmailRegistration::verifiedEmail();
+
+        if ($email === null) {
+            return null;
+        }
+
+        $account = User::query()->whereRaw('LOWER(email) = ?', [mb_strtolower($email)])->first();
+
+        return $account?->awaitsRegistration() ? $account : null;
     }
 
     /**

@@ -4,9 +4,9 @@ namespace App\Http\Requests\Auth;
 
 use App\Models\User;
 use App\Rules\SchoolEmailAddress;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 /**
  * The first step of a student sign up: the school address a code goes to.
@@ -33,12 +33,29 @@ class SendSchoolEmailCodeRequest extends FormRequest
     /**
      * Get the validation rules that apply to the request.
      *
-     * @return array<string, array<int, ValidationRule|string>>
+     * @return array<string, array<int, ValidationRule|Closure|string>>
      */
     public function rules(): array
     {
         return [
-            'school_email' => ['required', 'string', 'max:255', new SchoolEmailAddress, Rule::unique(User::class, 'email')],
+            'school_email' => [
+                'required',
+                'string',
+                'max:255',
+                new SchoolEmailAddress,
+                /*
+                 * Taken, unless the account behind it is one a teammate made
+                 * that its owner never finished (User::awaitsRegistration):
+                 * they register with it to set their name and password.
+                 */
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    $account = User::query()->whereRaw('LOWER(email) = ?', [mb_strtolower((string) $value)])->first();
+
+                    if ($account !== null && ! $account->awaitsRegistration()) {
+                        $fail(__('An account already uses this school email. Please log in instead.'));
+                    }
+                },
+            ],
         ];
     }
 

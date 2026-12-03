@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\ProjectStatus;
 use App\Enums\TeamPermission;
 use App\Models\Project;
 use App\Models\User;
@@ -44,12 +45,15 @@ class ProjectPolicy
     /**
      * Determine whether the user can update the project.
      *
-     * Completed and archived postings are frozen: their terms are what the
-     * students agreed to, so they stay readable but not editable.
+     * Completed postings, and postings under way, are frozen: their terms are
+     * what the students agreed to, so they stay readable but not editable. An
+     * archived posting may be edited (spec 2026-12-04); saving keeps it
+     * archived, and only Unarchive puts it back in front of students.
      */
     public function update(User $user, Project $project): bool
     {
-        return $this->manages($user, $project) && $project->status->isEditable();
+        return $this->manages($user, $project)
+            && ($project->status->isEditable() || $project->status === ProjectStatus::Archived);
     }
 
     /**
@@ -58,6 +62,14 @@ class ProjectPolicy
     public function archive(User $user, Project $project): bool
     {
         return $this->manages($user, $project) && $project->status->isArchivable();
+    }
+
+    /**
+     * Determine whether the user can restore an archived project.
+     */
+    public function unarchive(User $user, Project $project): bool
+    {
+        return $this->manages($user, $project) && $project->status === ProjectStatus::Archived;
     }
 
     /**

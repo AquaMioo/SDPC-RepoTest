@@ -38,6 +38,13 @@ class Meeting extends Model
     /** @use HasFactory<MeetingFactory> */
     use HasFactory;
 
+    /**
+     * How long after its booked time a meeting nobody has joined is still on
+     * the thread, for somebody running late — and so how long it still holds
+     * the thread's one booking (activeBooking()).
+     */
+    public const LATE_GRACE_MINUTES = 60;
+
     protected $fillable = [
         'conversation_id',
         'created_by',
@@ -116,8 +123,35 @@ class Meeting extends Model
         $query->whereNotNull('scheduled_at')
             ->whereNull('started_at')
             ->whereNull('ended_at')
-            ->where('scheduled_at', '>=', now()->subHour())
+            ->where('scheduled_at', '>=', now()->subMinutes(self::LATE_GRACE_MINUTES))
             ->orderBy('scheduled_at');
+    }
+
+    /**
+     * The booking that still holds a thread's one schedule (spec 2026-12-04).
+     *
+     * A project conversation has one active scheduled meeting at a time: a
+     * booking still on the thread (upcoming(): not joined, not cancelled, and
+     * no more than LATE_GRACE_MINUTES past its time), or a booked call that
+     * somebody joined and is still in (inProgress()). It stops being active
+     * when it is cancelled, when its call ends (the last person leaves), or
+     * when its time has passed by the grace with nobody joining — and then
+     * the thread can book again. The row itself is kept as history.
+     *
+     * @param  Builder<$this>  $query
+     */
+    #[Scope]
+    protected function activeBooking(Builder $query): void
+    {
+        $query->whereNotNull('scheduled_at')
+            ->whereNull('ended_at')
+            ->where(fn (Builder $active) => $active
+                ->where(fn (Builder $booked) => $booked
+                    ->whereNull('started_at')
+                    ->where('scheduled_at', '>=', now()->subMinutes(self::LATE_GRACE_MINUTES)))
+                ->orWhere(fn (Builder $running) => $running
+                    ->whereNotNull('started_at')
+                    ->whereHas('attendees', fn (Builder $attendee) => $attendee->present())));
     }
 
     /**

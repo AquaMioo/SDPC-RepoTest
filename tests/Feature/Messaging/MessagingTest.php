@@ -1535,7 +1535,7 @@ class MessagingTest extends TestCase
         $passedOver = User::factory()->student()->approved()->create();
 
         $kept = $this->thread($project, $chosen);
-        $dropped = $this->thread($project, $passedOver);
+        $dropped = $this->shoppingThread($project, $passedOver);
 
         Agreement::factory()->create([
             'team_id' => $client->current_team_id,
@@ -1565,7 +1565,7 @@ class MessagingTest extends TestCase
         [, , $otherProject] = $this->pair();
 
         $kept = $this->thread($project, $student);
-        $dropped = $this->thread($otherProject, $student);
+        $dropped = $this->shoppingThread($otherProject, $student);
 
         Agreement::factory()->create([
             'team_id' => $client->current_team_id,
@@ -1599,7 +1599,7 @@ class MessagingTest extends TestCase
         [$client, $chosen, $project] = $this->pair(applied: true);
         $passedOver = User::factory()->student()->approved()->create();
 
-        $dropped = $this->thread($project, $passedOver);
+        $dropped = $this->shoppingThread($project, $passedOver);
 
         Agreement::factory()->create([
             'team_id' => $client->current_team_id,
@@ -1649,7 +1649,7 @@ class MessagingTest extends TestCase
         $passedOver = User::factory()->student()->approved()->create();
 
         $this->thread($project, $chosen);
-        $this->thread($project, $passedOver);
+        $this->shoppingThread($project, $passedOver);
 
         $agreement = Agreement::factory()->create([
             'team_id' => $client->current_team_id,
@@ -1680,6 +1680,24 @@ class MessagingTest extends TestCase
         Application::query()->updateOrCreate(
             ['project_id' => $project->id, 'user_id' => $student->id],
             ['status' => ApplicationStatus::Accepted],
+        );
+
+        return Conversation::create([
+            'project_id' => $project->id,
+            'user_id' => $student->id,
+        ]);
+    }
+
+    /**
+     * A thread opened while shopping around: the application behind it was
+     * never accepted, so a contract elsewhere closes it off. A thread whose
+     * application WAS accepted stays visible (spec 2026-12-04).
+     */
+    private function shoppingThread(Project $project, User $student): Conversation
+    {
+        Application::query()->updateOrCreate(
+            ['project_id' => $project->id, 'user_id' => $student->id],
+            ['status' => ApplicationStatus::Pending],
         );
 
         return Conversation::create([

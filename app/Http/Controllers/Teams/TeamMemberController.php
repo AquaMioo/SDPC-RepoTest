@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Teams;
 
 use App\Actions\Teams\BatchAddTeamMembers;
+use App\Actions\Teams\LookUpStudents;
 use App\Actions\Teams\TransferProjectManager;
 use App\Actions\Teams\VoteToRemoveMember;
 use App\Enums\StudentTeamRole;
@@ -12,6 +13,7 @@ use App\Http\Requests\Teams\TransferProjectManagerRequest;
 use App\Http\Requests\Teams\UpdateTeamMemberRequest;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,25 +24,41 @@ use Inertia\Inertia;
 class TeamMemberController extends Controller
 {
     /**
-     * Add up to three teammates at once (Multi-Row Batch Team Invite).
+     * Invite up to three teammates at once (Add Teammates).
      *
-     * The Project Manager's tool (TeamPolicy::inviteMember). Every row is
-     * validated before anything is written, then the batch is added in one
-     * transaction (BatchAddTeamMembers).
+     * The Project Manager's tool (TeamPolicy::inviteMember) and, since
+     * 2026-12-04, the team's only way to invite. Every row is validated before
+     * anything is written, then the invitations are made in one transaction
+     * (BatchAddTeamMembers).
      */
     public function batchStore(BatchAddTeamMembersRequest $request, Team $team, BatchAddTeamMembers $batch): RedirectResponse
     {
         Gate::authorize('inviteMember', $team);
 
-        $added = $batch->handle($team, $request->user(), array_values($request->validated('members')));
+        $sent = $batch->handle($team, $request->user(), $request->invitees());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => trans_choice(
-            '{1} :count teammate added. They have been emailed how to log in.|[2,*] :count teammates added. Each has been emailed how to log in.',
-            count($added),
-            ['count' => count($added)],
+            '{1} Invitation sent. They join the team once they accept it.|[2,*] :count invitations sent. Each joins the team once they accept.',
+            count($sent),
+            ['count' => count($sent)],
         )]);
 
         return to_route('teams.edit', ['team' => $team->slug]);
+    }
+
+    /**
+     * Suggest students for an Add Teammates row as the Project Manager types.
+     *
+     * Names, pictures and courses only — never an email address — and never
+     * anybody already on the team or already invited to it (LookUpStudents).
+     */
+    public function suggestions(Request $request, Team $team, LookUpStudents $lookUp): JsonResponse
+    {
+        Gate::authorize('inviteMember', $team);
+
+        return response()->json([
+            'students' => $lookUp->suggestions($team, $request->user(), (string) $request->query('query', '')),
+        ]);
     }
 
     /**

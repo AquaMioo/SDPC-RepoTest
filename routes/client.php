@@ -48,6 +48,7 @@ Route::prefix('{current_team}')
         Route::delete('projects/{project}', [ProjectController::class, 'destroy'])->middleware($verified)->name('projects.destroy');
 
         Route::patch('projects/{project}/archive', [ProjectController::class, 'archive'])->middleware($verified)->name('projects.archive');
+        Route::patch('projects/{project}/unarchive', [ProjectController::class, 'unarchive'])->middleware($verified)->name('projects.unarchive');
         Route::post('projects/{project}/duplicate', [ProjectController::class, 'duplicate'])->middleware($verified)->name('projects.duplicate');
         Route::patch('projects/{project}/intake', [ProjectController::class, 'toggleApplications'])->middleware($verified)->name('projects.intake.toggle');
 

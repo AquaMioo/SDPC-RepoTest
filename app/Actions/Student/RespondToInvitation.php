@@ -5,6 +5,7 @@ namespace App\Actions\Student;
 use App\Actions\Agreements\DraftAgreement;
 use App\Actions\Messaging\SeatTeammatesInProjectChat;
 use App\Enums\ApplicationStatus;
+use App\Enums\ProjectStatus;
 use App\Models\Application;
 use App\Models\Conversation;
 use App\Notifications\Client\InvitationAccepted;
@@ -40,6 +41,20 @@ class RespondToInvitation
     public function accept(Application $application): Application
     {
         return DB::transaction(function () use ($application): Application {
+            /*
+             * An archived posting is not available for invitations (spec
+             * 2026-12-04): one sent before the client archived it waits until
+             * they unarchive it, rather than starting work on a posting that
+             * is off the board.
+             */
+            if ($application->project->status === ProjectStatus::Archived) {
+                throw ValidationException::withMessages([
+                    'application' => __('The client has archived “:project”, so this invitation cannot be accepted while it is archived.', [
+                        'project' => $application->project->title,
+                    ]),
+                ]);
+            }
+
             /*
              * The same tier cap RespondToApplication enforces, asked from the
              * other side and under the same lock: a student at their limit of

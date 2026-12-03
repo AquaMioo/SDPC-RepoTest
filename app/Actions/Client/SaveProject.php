@@ -78,9 +78,10 @@ class SaveProject
      *
      * Submitting for review is the only status this touches. A draft stays a
      * draft either way, and nothing here can move a posting that is already
-     * open, in progress or finished.
+     * open, in progress or finished. Unarchiving goes through here too, so a
+     * restored posting is reviewed exactly as a newly published one would be.
      */
-    protected function resolveStatus(ProjectStatus $status): ProjectStatus
+    public function resolveStatus(ProjectStatus $status): ProjectStatus
     {
         if ($status !== ProjectStatus::PendingReview) {
             return $status;
@@ -99,7 +100,14 @@ class SaveProject
      */
     protected function projectAttributes(array $attributes, ?Project $project = null): array
     {
-        $status = $this->resolveStatus(ProjectStatus::from($attributes['status']));
+        /*
+         * Editing an archived posting never brings it back (spec 2026-12-04):
+         * it stays archived, off the student board, until the client presses
+         * Unarchive (ProjectController::unarchive).
+         */
+        $status = $project?->status === ProjectStatus::Archived
+            ? ProjectStatus::Archived
+            : $this->resolveStatus(ProjectStatus::from($attributes['status']));
 
         return [
             'title' => $attributes['title'],
@@ -110,9 +118,11 @@ class SaveProject
             'status' => $status,
             /**
              * Stamped the first time a posting leaves draft, and never reset,
-             * so the history panel keeps the original submission date.
+             * so the history panel keeps the original submission date. An
+             * archived posting keeps whatever it had: a draft that was
+             * archived was never published, and unarchives as a draft.
              */
-            'published_at' => $status === ProjectStatus::Draft
+            'published_at' => in_array($status, [ProjectStatus::Draft, ProjectStatus::Archived], true)
                 ? $project?->published_at
                 : ($project?->published_at ?? now()),
         ];

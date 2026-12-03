@@ -4,11 +4,13 @@ namespace Tests\Feature\Auth;
 
 use App\Enums\UserRole;
 use App\Models\ClientProfile;
+use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Support\PersonName;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\URL;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Auth\Concerns\CompletesRegistration;
 use Tests\TestCase;
@@ -110,7 +112,12 @@ class NameFormattingTest extends TestCase
         $this->assertSame($user->email, $user->fresh()->email);
     }
 
-    public function test_a_batch_added_teammate_gets_a_formatted_name(): void
+    /*
+     * Add Teammates no longer takes a name (spec 2026-12-04): the invited
+     * student types their own when they sign up from the invitation, and it
+     * is formatted like any other sign up.
+     */
+    public function test_a_teammate_who_signs_up_from_an_invitation_gets_a_formatted_name(): void
     {
         Notification::fake();
 
@@ -118,9 +125,25 @@ class NameFormattingTest extends TestCase
 
         $this->actingAs($manager)
             ->post(route('teams.members.batch', ['team' => $manager->currentTeam->slug]), ['members' => [
-                ['first_name' => 'ana marie', 'last_name' => 'REYES', 'email' => 'ana.reyes@sti.edu.ph', 'role' => null],
+                ['username_or_email' => 'ana.reyes@sti.edu.ph', 'role' => null],
             ]])
             ->assertSessionHasNoErrors();
+
+        $this->post(route('logout'));
+
+        $invitation = TeamInvitation::query()->where('email', 'ana.reyes@sti.edu.ph')->sole();
+
+        $this->get(URL::temporarySignedRoute('register.invitation', $invitation->expires_at, ['invitation' => $invitation->code], absolute: false))
+            ->assertRedirect(route('register', ['invitation' => $invitation->code]));
+
+        $this->post(route('register.store'), [
+            'first_name' => 'ana marie',
+            'last_name' => 'REYES',
+            'role' => UserRole::Student->value,
+            'password' => 'a-Strong-password-2026',
+            'password_confirmation' => 'a-Strong-password-2026',
+            'terms' => '1',
+        ])->assertSessionHasNoErrors();
 
         $added = User::query()->where('email', 'ana.reyes@sti.edu.ph')->sole();
 

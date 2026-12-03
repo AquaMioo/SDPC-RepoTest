@@ -7,7 +7,6 @@ import CancelInvitationModal from '@/components/cancel-invitation-modal';
 import DeleteTeamModal from '@/components/delete-team-modal';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import InviteMemberModal from '@/components/invite-member-modal';
 import RemoveMemberModal from '@/components/remove-member-modal';
 import UserAvatar from '@/components/sdpc/user-avatar';
 import BatchInviteDialog from '@/components/teams/batch-invite-dialog';
@@ -76,7 +75,6 @@ export default function TeamEdit({
     batchInviteSlots,
     background,
 }: Props) {
-    const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
     const [batchDialogOpen, setBatchDialogOpen] = useState(false);
     const [transferDialogOpen, setTransferDialogOpen] = useState(false);
     /* A student team has a Project Manager; a client's team never does. */
@@ -250,6 +248,8 @@ export default function TeamEdit({
                                     }
                                 />
 
+                                {/* The one way to invite: Invite member was
+                                    merged into it (spec 2026-12-04). */}
                                 <div className="flex flex-wrap justify-end gap-2">
                                     {isProjectManager &&
                                     batchInviteSlots > 0 ? (
@@ -261,16 +261,6 @@ export default function TeamEdit({
                                             }
                                         >
                                             <UserPlus /> Add teammates
-                                        </Button>
-                                    ) : null}
-                                    {permissions.canCreateInvitation ? (
-                                        <Button
-                                            data-test="invite-member-button"
-                                            onClick={() =>
-                                                setInviteDialogOpen(true)
-                                            }
-                                        >
-                                            <UserPlus /> Invite member
                                         </Button>
                                     ) : null}
                                 </div>
@@ -524,16 +514,6 @@ export default function TeamEdit({
                             </div>
                         ) : null}
                     </div>
-
-                    {permissions.canCreateInvitation ? (
-                        <InviteMemberModal
-                            team={team}
-                            availableRoles={availableRoles}
-                            takenRoles={takenRoles}
-                            open={inviteDialogOpen}
-                            onOpenChange={setInviteDialogOpen}
-                        />
-                    ) : null}
 
                     {isProjectManager ? (
                         <>

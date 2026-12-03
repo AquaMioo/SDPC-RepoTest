@@ -238,12 +238,11 @@ class ConversationController extends Controller
              */
             'group' => $this->groupState($active, $user),
             /*
-             * The scheduler's limits for this person: three bookings per
-             * 24-hour scheduling period and dates up to 21 days ahead
-             * (App\Support\MeetingScheduling). The server enforces both;
-             * this only lets the form say so before anything is sent.
+             * The scheduler's limits: dates up to 21 days ahead
+             * (App\Support\MeetingScheduling). The server enforces it; this
+             * only lets the form say so before anything is sent.
              */
-            'scheduling' => fn (): array => MeetingScheduling::forScreen($user),
+            'scheduling' => fn (): array => MeetingScheduling::forScreen(),
             'threads' => $threads->map(fn (Conversation $thread) => [
                 'id' => $thread->id,
                 'title' => $this->counterpartName($thread, $user),
@@ -274,6 +273,13 @@ class ConversationController extends Controller
                         'scheduledFor' => $meeting->scheduled_at?->diffForHumans(),
                         'isMine' => $meeting->created_by === $user->id,
                     ])->values()->all(),
+                /*
+                 * One active scheduled meeting per conversation (spec
+                 * 2026-12-04): while it holds the slot nobody here sees the
+                 * Schedule option, only its Reschedule and Cancel schedule.
+                 * MeetingController::store refuses a second one either way.
+                 */
+                'canSchedule' => ! MeetingScheduling::hasActiveBooking($active),
                 /* A call running now, so anybody who missed the ring can join. */
                 'call' => $this->callInProgress($active),
                 /*

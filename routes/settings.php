@@ -86,6 +86,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('settings/teams/{team}/leave', [TeamController::class, 'leave'])->name('teams.leave');
 
         Route::post('settings/teams/{team}/members', [TeamMemberController::class, 'batchStore'])->name('teams.members.batch');
+        /* Add Teammates' "Username or Email" suggestions (LookUpStudents). */
+        Route::get('settings/teams/{team}/members/suggestions', [TeamMemberController::class, 'suggestions'])
+            ->middleware('throttle:60,1')
+            ->name('teams.members.suggestions');
         Route::post('settings/teams/{team}/manager', [TeamMemberController::class, 'transferManager'])->name('teams.manager.transfer');
         Route::patch('settings/teams/{team}/members/{user}', [TeamMemberController::class, 'update'])->name('teams.members.update');
         Route::delete('settings/teams/{team}/members/{user}', [TeamMemberController::class, 'destroy'])->name('teams.members.destroy');

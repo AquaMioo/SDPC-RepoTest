@@ -91,12 +91,13 @@ class MeetingController extends Controller
                 }
             } else {
                 /*
-                 * At most three bookings per person per scheduling period,
-                 * which starts with their first booking and lasts 24 hours
-                 * (owner, 2026-12-03). Counted from the meetings table under a
-                 * lock on the person, so no reload or second tab gets past it.
+                 * One active scheduled meeting per project conversation,
+                 * whoever in it booked it (spec 2026-12-04). Asked under a
+                 * lock on the conversation, so two members booking at the
+                 * same moment cannot both get it; other conversations are
+                 * never counted.
                  */
-                $refusal = MeetingScheduling::refusal($user);
+                $refusal = MeetingScheduling::refusal($conversation);
 
                 if ($refusal !== null) {
                     throw ValidationException::withMessages(['scheduled_at' => $refusal]);

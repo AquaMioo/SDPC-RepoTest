@@ -5,7 +5,7 @@ import { Tag } from '@/components/sdpc/tag';
 import { Button } from '@/components/ui/button';
 import { useCurrentTeam } from '@/hooks/use-current-team';
 import { projectManagement } from '@/routes';
-import { archive, edit as projectsEdit } from '@/routes/projects';
+import { archive, edit as projectsEdit, unarchive } from '@/routes/projects';
 import { index as applicantsIndex } from '@/routes/projects/applicants';
 import { toggle as intakeToggle } from '@/routes/projects/intake';
 import { show as studentsShow } from '@/routes/students';
@@ -22,6 +22,8 @@ type Props = {
         statusLabel: string;
         isEditable: boolean;
         isArchivable: boolean;
+        /** Off the student board; editable, and offered Unarchive. */
+        isArchived: boolean;
         isDraft: boolean;
         applicationsOpen: boolean;
         isAcceptingApplications: boolean;
@@ -248,19 +250,23 @@ export default function ShowProject({
                             </p>
                         )}
 
+                        {/* An archived posting is still the client's to edit;
+                            saving keeps it archived (spec 2026-12-04). */}
+                        {(project.isEditable || project.isArchived) && (
+                            <Button
+                                asChild
+                                variant="secondary"
+                                className="w-full"
+                            >
+                                <Link href={projectsEdit.url(routeArgs)}>
+                                    <PencilSimpleIcon />
+                                    Edit posting
+                                </Link>
+                            </Button>
+                        )}
+
                         {project.isEditable && (
                             <>
-                                <Button
-                                    asChild
-                                    variant="secondary"
-                                    className="w-full"
-                                >
-                                    <Link href={projectsEdit.url(routeArgs)}>
-                                        <PencilSimpleIcon />
-                                        Edit posting
-                                    </Link>
-                                </Button>
-
                                 <Button
                                     variant="secondary"
                                     className="w-full"
@@ -279,7 +285,28 @@ export default function ShowProject({
 
                         {/* Archiving a running build knocked it out of "in
                             progress", and Complete project then refused it. */}
-                        {project.isArchivable ? (
+                        {project.isArchived ? (
+                            <>
+                                <p
+                                    className="m-0 text-[12.5px] leading-relaxed text-muted-foreground"
+                                    data-test="archived-notice"
+                                >
+                                    This posting is archived. Students cannot
+                                    see it under Get Client until you unarchive
+                                    it.
+                                </p>
+                                <Button
+                                    variant="secondary"
+                                    className="w-full"
+                                    data-test="unarchive-project"
+                                    onClick={() =>
+                                        router.patch(unarchive.url(routeArgs))
+                                    }
+                                >
+                                    Unarchive project
+                                </Button>
+                            </>
+                        ) : project.isArchivable ? (
                             <Button
                                 variant="secondary"
                                 className="w-full"

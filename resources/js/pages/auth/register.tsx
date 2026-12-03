@@ -158,8 +158,13 @@ export default function Register({
             : null;
     const prefill = microsoftProfile ?? googleProfile;
 
+    /*
+     * A team invitation is only ever for a student, so arriving with one opens
+     * the Student tab rather than the Client one (spec 2026-12-04).
+     */
     const [role, setRole] = useState<string>(
-        lockedRole ?? roles[0]?.value ?? 'client',
+        lockedRole ??
+            (teamInvitation ? 'student' : (roles[0]?.value ?? 'client')),
     );
     const isStudent = role === 'student';
 
@@ -322,7 +327,12 @@ export default function Register({
                                 <b style={{ color: 'var(--color-text)' }}>
                                     {pendingIdentity.email}
                                 </b>
-                                . Finish the details below — no password needed.{' '}
+                                . Finish the details below
+                                {/* A school email sets a password on this
+                                    step (required since 2026-09-30). */}
+                                {pendingIdentity.provider === 'school-email'
+                                    ? '.'
+                                    : ' — no password needed.'}{' '}
                                 <Link
                                     href={forgetIdentity.url()}
                                     method="delete"

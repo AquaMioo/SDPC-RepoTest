@@ -1,6 +1,8 @@
 import { useForm } from '@inertiajs/react';
 import { Plus, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import InputError from '@/components/input-error';
+import UserAvatar from '@/components/sdpc/user-avatar';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -13,14 +15,24 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { batch } from '@/routes/teams/members';
+import { batch, suggestions } from '@/routes/teams/members';
 import type { RoleOption, Team } from '@/types';
 
 type Row = {
-    first_name: string;
-    last_name: string;
-    email: string;
+    /** What the Project Manager typed: a username or an email address. */
+    username_or_email: string;
+    /** The student picked from the suggestions, until the text is edited. */
+    user_id: number | null;
     role: string;
+};
+
+/** A student offered under the field (TeamMemberController::suggestions). */
+type Suggestion = {
+    id: number;
+    name: string;
+    avatarUrl: string | null;
+    /** Course and school, to tell two people of the same name apart. */
+    detail: string | null;
 };
 
 type Props = {
@@ -33,22 +45,24 @@ type Props = {
     onOpenChange: (open: boolean) => void;
 };
 
-const EMPTY_ROW: Row = { first_name: '', last_name: '', email: '', role: '' };
+const EMPTY_ROW: Row = { username_or_email: '', user_id: null, role: '' };
+
+/** Characters typed before anything is suggested (LookUpStudents::MINIMUM_QUERY). */
+const MINIMUM_QUERY = 2;
 
 const SELECT =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs';
 
 /**
- * Multi-Row Batch Team Invite — the Project Manager adds up to three
- * teammates in one go.
+ * Add Teammates — the team's one way to invite (spec 2026-12-04; Invite
+ * Member was merged into it).
  *
- * Each row is a first and last name, a school email (the same rules student
- * registration uses) and, optionally, one of the roles still free; a role
- * picked in one row is greyed out in the others. Nothing is saved unless
- * every row passes, and each error lands under the row it belongs to
- * (members.0.email, ...). A school email with no account becomes a student
- * account that signs in with a school email code; an existing student joins
- * as if they had accepted an invitation.
+ * Up to three rows, each a "Username or Email" and, optionally, one of the
+ * roles still free; a role picked in one row is greyed out in the others. The
+ * Project Manager never types anybody's name. Typing suggests existing
+ * students, like picking people for a group chat; picking one invites that
+ * account. An email nobody has registered is invited too: they get an email
+ * with a link to sign up with it. Everybody joins once they accept.
  */
 export default function BatchInviteDialog({
     team,
@@ -62,11 +76,11 @@ export default function BatchInviteDialog({
     const rows = form.data.members;
     const errors = form.errors as Record<string, string | undefined>;
 
-    const setRow = (index: number, key: keyof Row, value: string) =>
+    const setRow = (index: number, changes: Partial<Row>) =>
         form.setData(
             'members',
             rows.map((row, at) =>
-                at === index ? { ...row, [key]: value } : row,
+                at === index ? { ...row, ...changes } : row,
             ),
         );
 
@@ -102,11 +116,12 @@ export default function BatchInviteDialog({
                     <DialogHeader>
                         <DialogTitle>Add teammates</DialogTitle>
                         <DialogDescription>
-                            Add up to {maxRows}{' '}
+                            Invite up to {maxRows}{' '}
                             {maxRows === 1 ? 'person' : 'people'} by their
-                            school email. Anyone without an SDPC account gets
-                            one and signs in with a school email code; we email
-                            everyone you add.
+                            username or school email. A student with an SDPC
+                            account accepts the invitation from their dashboard;
+                            anyone else gets an email to sign up with that
+                            address first.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -123,71 +138,35 @@ export default function BatchInviteDialog({
                                     data-test="batch-invite-row"
                                 >
                                     <div className="grid gap-1.5">
-                                        <Label htmlFor={`first-name-${index}`}>
-                                            First name
+                                        <Label htmlFor={`invitee-${index}`}>
+                                            Username or Email
                                         </Label>
-                                        <Input
-                                            id={`first-name-${index}`}
-                                            value={row.first_name}
-                                            onChange={(event) =>
-                                                setRow(
-                                                    index,
-                                                    'first_name',
-                                                    event.target.value,
-                                                )
+                                        <InviteeField
+                                            id={`invitee-${index}`}
+                                            team={team}
+                                            value={row.username_or_email}
+                                            onType={(text) =>
+                                                setRow(index, {
+                                                    username_or_email: text,
+                                                    user_id: null,
+                                                })
+                                            }
+                                            onPick={(student) =>
+                                                setRow(index, {
+                                                    username_or_email:
+                                                        student.name,
+                                                    user_id: student.id,
+                                                })
                                             }
                                         />
                                         <InputError
                                             message={
                                                 errors[
-                                                    `members.${index}.first_name`
-                                                ]
-                                            }
-                                        />
-                                    </div>
-                                    <div className="grid gap-1.5">
-                                        <Label htmlFor={`last-name-${index}`}>
-                                            Last name
-                                        </Label>
-                                        <Input
-                                            id={`last-name-${index}`}
-                                            value={row.last_name}
-                                            onChange={(event) =>
-                                                setRow(
-                                                    index,
-                                                    'last_name',
-                                                    event.target.value,
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={
+                                                    `members.${index}.username_or_email`
+                                                ] ??
                                                 errors[
-                                                    `members.${index}.last_name`
+                                                    `members.${index}.user_id`
                                                 ]
-                                            }
-                                        />
-                                    </div>
-                                    <div className="grid gap-1.5">
-                                        <Label htmlFor={`email-${index}`}>
-                                            School email
-                                        </Label>
-                                        <Input
-                                            id={`email-${index}`}
-                                            type="email"
-                                            placeholder="name@school.edu.ph"
-                                            value={row.email}
-                                            onChange={(event) =>
-                                                setRow(
-                                                    index,
-                                                    'email',
-                                                    event.target.value,
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={
-                                                errors[`members.${index}.email`]
                                             }
                                         />
                                     </div>
@@ -201,11 +180,10 @@ export default function BatchInviteDialog({
                                                 className={SELECT}
                                                 value={row.role}
                                                 onChange={(event) =>
-                                                    setRow(
-                                                        index,
-                                                        'role',
-                                                        event.target.value,
-                                                    )
+                                                    setRow(index, {
+                                                        role: event.target
+                                                            .value,
+                                                    })
                                                 }
                                             >
                                                 <option value="">
@@ -296,11 +274,205 @@ export default function BatchInviteDialog({
                             disabled={form.processing}
                             data-test="batch-invite-submit"
                         >
-                            Add {rows.length === 1 ? 'teammate' : 'teammates'}
+                            Send{' '}
+                            {rows.length === 1 ? 'invitation' : 'invitations'}
                         </Button>
                     </DialogFooter>
                 </form>
             </DialogContent>
         </Dialog>
+    );
+}
+
+/**
+ * The "Username or Email" box, with existing students suggested under it.
+ *
+ * Asks TeamMemberController::suggestions a moment after typing stops. Picking
+ * a student fills in their name and remembers their account; typing again
+ * forgets it, so what is sent is always what the box shows. Arrow keys move
+ * through the list, Enter picks, Escape closes it. An email address is sent
+ * as typed, whether or not anybody has registered it.
+ */
+function InviteeField({
+    id,
+    team,
+    value,
+    onType,
+    onPick,
+}: {
+    id: string;
+    team: Team;
+    value: string;
+    onType: (text: string) => void;
+    onPick: (student: Suggestion) => void;
+}) {
+    const [found, setFound] = useState<Suggestion[]>([]);
+    const [open, setOpen] = useState(false);
+    const [highlighted, setHighlighted] = useState(0);
+    /* Only look up what was typed, never the name a pick filled in. */
+    const [query, setQuery] = useState('');
+    const latest = useRef(0);
+
+    useEffect(() => {
+        const typed = query.trim();
+
+        if (typed.length < MINIMUM_QUERY) {
+            return;
+        }
+
+        const ask = ++latest.current;
+        const timer = window.setTimeout(() => {
+            fetch(suggestions.url(team.slug, { query: { query: typed } }), {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            })
+                .then((response) => (response.ok ? response.json() : null))
+                .then((body: { students: Suggestion[] } | null) => {
+                    /* An older answer arriving late never replaces a newer one. */
+                    if (ask !== latest.current) {
+                        return;
+                    }
+
+                    setFound(body?.students ?? []);
+                    setHighlighted(0);
+                })
+                .catch(() => setFound([]));
+        }, 250);
+
+        return () => window.clearTimeout(timer);
+    }, [query, team.slug]);
+
+    /* A close still waiting from the last blur. */
+    const closeTimer = useRef<number | null>(null);
+
+    const keepOpen = () => {
+        if (closeTimer.current !== null) {
+            window.clearTimeout(closeTimer.current);
+            closeTimer.current = null;
+        }
+
+        setOpen(true);
+    };
+
+    useEffect(
+        () => () => {
+            if (closeTimer.current !== null) {
+                window.clearTimeout(closeTimer.current);
+            }
+        },
+        [],
+    );
+
+    const pick = (student: Suggestion) => {
+        onPick(student);
+        setQuery('');
+        setFound([]);
+        setOpen(false);
+    };
+
+    const showList =
+        open && query.trim().length >= MINIMUM_QUERY && found.length > 0;
+
+    return (
+        <div className="relative">
+            <Input
+                id={id}
+                value={value}
+                autoComplete="off"
+                placeholder="Username or name@school.edu.ph"
+                role="combobox"
+                aria-expanded={showList}
+                aria-controls={`${id}-suggestions`}
+                aria-autocomplete="list"
+                data-test="batch-invite-username-or-email"
+                onChange={(event) => {
+                    keepOpen();
+                    onType(event.target.value);
+                    setQuery(event.target.value);
+
+                    if (event.target.value.trim().length < MINIMUM_QUERY) {
+                        setFound([]);
+                    }
+                }}
+                onFocus={keepOpen}
+                /*
+                 * Late enough that a click on a suggestion still lands.
+                 * Refocusing or typing cancels it (keepOpen): clicking the
+                 * label blurs and refocuses the box, and the list used to
+                 * close under whoever started typing straight away.
+                 */
+                onBlur={() => {
+                    closeTimer.current = window.setTimeout(
+                        () => setOpen(false),
+                        150,
+                    );
+                }}
+                onKeyDown={(event) => {
+                    if (!showList) {
+                        return;
+                    }
+
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        setHighlighted(
+                            (at) =>
+                                (at +
+                                    (event.key === 'ArrowDown' ? 1 : -1) +
+                                    found.length) %
+                                found.length,
+                        );
+                    } else if (event.key === 'Enter') {
+                        event.preventDefault();
+                        pick(found[highlighted]);
+                    } else if (event.key === 'Escape') {
+                        event.preventDefault();
+                        setOpen(false);
+                    }
+                }}
+            />
+
+            {showList && (
+                <ul
+                    id={`${id}-suggestions`}
+                    role="listbox"
+                    data-test="batch-invite-suggestions"
+                    className="absolute top-full right-0 left-0 z-50 mt-1 max-h-64 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+                >
+                    {found.map((student, at) => (
+                        <li
+                            key={student.id}
+                            role="option"
+                            aria-selected={at === highlighted}
+                            className={
+                                'flex cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5 text-sm ' +
+                                (at === highlighted ? 'bg-accent' : '')
+                            }
+                            onMouseEnter={() => setHighlighted(at)}
+                            onMouseDown={(event) => {
+                                /* Keep the box focused until the pick is made. */
+                                event.preventDefault();
+                                pick(student);
+                            }}
+                        >
+                            <UserAvatar
+                                name={student.name}
+                                avatarUrl={student.avatarUrl}
+                                size={28}
+                            />
+                            <span className="min-w-0">
+                                <span className="block truncate font-medium">
+                                    {student.name}
+                                </span>
+                                {student.detail && (
+                                    <span className="block truncate text-xs text-muted-foreground">
+                                        {student.detail}
+                                    </span>
+                                )}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
     );
 }
