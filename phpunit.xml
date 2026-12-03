@@ -43,6 +43,15 @@
         -->
         <env name="RECOMMENDATIONS_DRIVER" value="computed"/>
         <env name="GEMINI_API_KEY" value=""/>
+        <!--
+            No server-side rendering in tests. While `npm run dev` is up (or a
+            stale public/hot is left behind by one), Inertia posts every page
+            to the Vite server's /__inertia_ssr endpoint through the HTTP
+            client. A test that fakes '*' then answers that post with its
+            first faked reply: RecommendationFreshnessTest saw the model's
+            second score and two calls instead of one (2026-12-04).
+        -->
+        <env name="INERTIA_SSR_ENABLED" value="false"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
