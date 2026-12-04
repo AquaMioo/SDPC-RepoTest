@@ -12,14 +12,25 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { edit } from '@/routes/security';
 
+/** The sign-up password range; RegistrationValidationRules enforces the same. */
+const PASSWORD_MIN = 12;
+const PASSWORD_MAX = 32;
+
 type Props = {
     passwordRules: string;
+    /**
+     * A client who signed up with Google and has no password yet: the form
+     * creates their first one, with no current password (spec 2026-12-04).
+     * False once it is saved, and the page is the ordinary one.
+     */
+    createsFirstPassword: boolean;
 } & ManagePasskeysProps &
     ManageTwoFactorProps;
 
 export default function Security(props: Props) {
     const passwordInput = useRef<HTMLInputElement>(null);
     const currentPasswordInput = useRef<HTMLInputElement>(null);
+    const firstPassword = props.createsFirstPassword;
 
     return (
         <>
@@ -28,11 +39,19 @@ export default function Security(props: Props) {
             <h1 className="sr-only">Security settings</h1>
 
             <div className="space-y-6">
-                <Heading
-                    variant="small"
-                    title="Update password"
-                    description="Ensure your account is using a long, random password to stay secure"
-                />
+                {firstPassword ? (
+                    <Heading
+                        variant="small"
+                        title="Create password"
+                        description="You signed up with Google, so your account has no password yet. Create one to also log in with your email and password."
+                    />
+                ) : (
+                    <Heading
+                        variant="small"
+                        title="Update password"
+                        description="Ensure your account is using a long, random password to stay secure"
+                    />
+                )}
 
                 <Form
                     {...SecurityController.update.form()}
@@ -58,22 +77,27 @@ export default function Security(props: Props) {
                 >
                     {({ errors, processing }) => (
                         <>
-                            <div className="grid gap-2">
-                                <Label htmlFor="current_password">
-                                    Current password
-                                </Label>
+                            {/* There is no current password to give yet. */}
+                            {!firstPassword && (
+                                <div className="grid gap-2">
+                                    <Label htmlFor="current_password">
+                                        Current password
+                                    </Label>
 
-                                <PasswordInput
-                                    id="current_password"
-                                    ref={currentPasswordInput}
-                                    name="current_password"
-                                    className="mt-1 block w-full"
-                                    autoComplete="current-password"
-                                    placeholder="Current password"
-                                />
+                                    <PasswordInput
+                                        id="current_password"
+                                        ref={currentPasswordInput}
+                                        name="current_password"
+                                        className="mt-1 block w-full"
+                                        autoComplete="current-password"
+                                        placeholder="Current password"
+                                    />
 
-                                <InputError message={errors.current_password} />
-                            </div>
+                                    <InputError
+                                        message={errors.current_password}
+                                    />
+                                </div>
+                            )}
 
                             <div className="grid gap-2">
                                 <Label htmlFor="password">New password</Label>
@@ -86,9 +110,25 @@ export default function Security(props: Props) {
                                     autoComplete="new-password"
                                     placeholder="New password"
                                     passwordrules={props.passwordRules}
+                                    {...(firstPassword
+                                        ? {
+                                              minLength: PASSWORD_MIN,
+                                              maxLength: PASSWORD_MAX,
+                                          }
+                                        : {})}
                                 />
 
                                 <InputError message={errors.password} />
+
+                                {firstPassword && (
+                                    <p
+                                        className="text-sm text-muted-foreground"
+                                        data-test="first-password-hint"
+                                    >
+                                        12 to 32 characters, the same rules as
+                                        signing up.
+                                    </p>
+                                )}
                             </div>
 
                             <div className="grid gap-2">

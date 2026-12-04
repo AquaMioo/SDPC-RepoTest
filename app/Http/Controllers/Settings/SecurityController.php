@@ -38,6 +38,12 @@ class SecurityController extends Controller
                     ->all()
                 : [],
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            /*
+             * A client who signed up with Google and has no password yet: the
+             * form creates their first one, with no current password. Once
+             * saved this is false and the page is the ordinary one.
+             */
+            'createsFirstPassword' => $request->user()->needsFirstPassword(),
         ];
 
         if (Features::canManageTwoFactorAuthentication()) {
@@ -55,11 +61,24 @@ class SecurityController extends Controller
      */
     public function update(PasswordUpdateRequest $request): RedirectResponse
     {
+        $createdFirst = $request->createsFirstPassword();
+
+        /* Hashed by the model's `hashed` cast. */
         $request->user()->update([
             'password' => $request->password,
         ]);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Password updated.')]);
+        /*
+         * The password was chosen a moment ago, so it counts as confirmed:
+         * Security reloads as the ordinary page instead of asking for it.
+         */
+        if ($createdFirst) {
+            $request->session()->passwordConfirmed();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $createdFirst
+            ? __('Password created. You can now also log in with your email and password.')
+            : __('Password updated.')]);
 
         return back();
     }

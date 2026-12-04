@@ -11,7 +11,7 @@ use App\Http\Controllers\Teams\TeamController;
 use App\Http\Controllers\Teams\TeamInvitationController;
 use App\Http\Controllers\Teams\TeamMemberController;
 use App\Http\Middleware\EnsureTeamMembership;
-use Illuminate\Auth\Middleware\RequirePassword;
+use App\Http\Middleware\RequirePasswordUnlessFirstPassword;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth'])->group(function () {
@@ -67,8 +67,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('settings/gcash', [GcashAccountController::class, 'destroy'])
         ->name('gcash.destroy');
 
+    /* A Google client with no password yet skips the confirm screen it could never pass. */
     Route::get('settings/security', [SecurityController::class, 'edit'])
-        ->middleware(RequirePassword::class)
+        ->middleware(RequirePasswordUnlessFirstPassword::class)
         ->name('security.edit');
 
     Route::put('settings/password', [SecurityController::class, 'update'])

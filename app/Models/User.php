@@ -166,6 +166,21 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
+     * Whether this is a client account that has no password yet.
+     *
+     * A client who signs up with "Continue with Google" never chooses one
+     * (CreateNewUser). They use the platform normally and create their first
+     * password under Settings → Security (spec 2026-12-04): there is no
+     * current password to ask for, so that screen and the password form skip
+     * it for this account only. Once saved, the account is an ordinary one.
+     * Students without a password keep their own route (PasswordSetupController).
+     */
+    public function needsFirstPassword(): bool
+    {
+        return $this->hasRole(UserRole::Client) && $this->password === null;
+    }
+
+    /**
      * Whether this is a student account a teammate made for them that they never finished.
      *
      * Before 2026-12-04, Add Teammates turned a school email nobody had
