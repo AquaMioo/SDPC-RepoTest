@@ -40,6 +40,20 @@ class RespondToInvitation
      */
     public function accept(Application $application): Application
     {
+        /*
+         * An invitation expires 72 hours after it was sent (spec 2026-12-06).
+         * The scheduler marks it within the minute; one accepted inside that
+         * minute is marked here, outside the transaction so the mark stays,
+         * and refused all the same.
+         */
+        if ($application->hasLapsed()) {
+            $application->update(['status' => ApplicationStatus::Expired]);
+
+            throw ValidationException::withMessages([
+                'application' => __('This invitation expired 72 hours after it was sent, so it can no longer be accepted.'),
+            ]);
+        }
+
         return DB::transaction(function () use ($application): Application {
             /*
              * An archived posting is not available for invitations (spec

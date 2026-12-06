@@ -82,7 +82,16 @@ type Props = {
         projectSlug: string;
         statusLabel: string;
     }[];
-    invitableProjects: { id: number; slug: string; title: string }[];
+    /**
+     * pendingInvitee: the student whose invitation to this posting is still
+     * pending; the posting cannot be picked until it is answered or expires.
+     */
+    invitableProjects: {
+        id: number;
+        slug: string;
+        title: string;
+        pendingInvitee: string | null;
+    }[];
     canInvite: boolean;
     /** Every project slot the student's tier allows is in use. */
     isTaken: boolean;
@@ -121,26 +130,34 @@ export default function StudentProfile({
                 onFinish: () => setResponding(null),
             },
         );
-    const [projectId, setProjectId] = useState(
-        invitableProjects[0]?.id.toString() ?? '',
+    /*
+     * One pending invitation per posting (spec 2026-12-06): a posting still
+     * waiting on another student is listed but cannot be picked, and the
+     * server refuses it too (ProjectApplicationController::invite).
+     */
+    const selectableProjects = invitableProjects.filter(
+        (project) => project.pendingInvitee === null,
     );
+    const [projectId, setProjectId] = useState(
+        selectableProjects[0]?.id.toString() ?? '',
+    );
+    const selectedProject =
+        selectableProjects.find(
+            (candidate) => candidate.id.toString() === projectId,
+        ) ?? selectableProjects[0];
 
     const invite = useForm({ user_id: student.id });
 
     /** Puts the student on the posting's applicant list as an invitation. */
     const sendInvitation = () => {
-        const project = invitableProjects.find(
-            (candidate) => candidate.id.toString() === projectId,
-        );
-
-        if (project === undefined) {
+        if (selectedProject === undefined) {
             return;
         }
 
         invite.post(
             invitationsStore.url({
                 current_team: team.slug,
-                project: project.slug,
+                project: selectedProject.slug,
             }),
             { preserveScroll: true },
         );
@@ -570,32 +587,61 @@ export default function StudentProfile({
                                         : 'You have no open postings to invite them to yet.'}
                                 </p>
                             ) : (
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <select
-                                        className="input"
-                                        value={projectId}
-                                        onChange={(e) =>
-                                            setProjectId(e.target.value)
-                                        }
-                                    >
-                                        {invitableProjects.map((project) => (
-                                            <option
-                                                key={project.id}
-                                                value={project.id}
-                                            >
-                                                {project.title}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    <Button
-                                        disabled={invite.processing}
-                                        onClick={sendInvitation}
-                                    >
-                                        {invite.processing
-                                            ? 'Inviting…'
-                                            : 'Send invitation'}
-                                    </Button>
-                                </div>
+                                <>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <select
+                                            className="input"
+                                            value={
+                                                selectedProject?.id.toString() ??
+                                                ''
+                                            }
+                                            onChange={(e) =>
+                                                setProjectId(e.target.value)
+                                            }
+                                        >
+                                            {invitableProjects.map(
+                                                (project) => (
+                                                    <option
+                                                        key={project.id}
+                                                        value={project.id}
+                                                        disabled={
+                                                            project.pendingInvitee !==
+                                                            null
+                                                        }
+                                                    >
+                                                        {project.pendingInvitee ===
+                                                        null
+                                                            ? project.title
+                                                            : `${project.title} (invitation pending: ${project.pendingInvitee})`}
+                                                    </option>
+                                                ),
+                                            )}
+                                        </select>
+                                        <Button
+                                            disabled={
+                                                invite.processing ||
+                                                selectedProject === undefined
+                                            }
+                                            onClick={sendInvitation}
+                                        >
+                                            {invite.processing
+                                                ? 'Inviting…'
+                                                : 'Send invitation'}
+                                        </Button>
+                                    </div>
+                                    {selectableProjects.length <
+                                        invitableProjects.length && (
+                                        <p
+                                            className="m-0 text-[12.5px] text-muted-foreground"
+                                            data-test="invitation-pending-note"
+                                        >
+                                            A posting can have one pending
+                                            invitation at a time. It opens again
+                                            when that student declines or the
+                                            invitation expires after 72 hours.
+                                        </p>
+                                    )}
+                                </>
                             )}
 
                             {invite.errors.user_id && (

@@ -10,6 +10,9 @@ enum ApplicationStatus: string
     case Rejected = 'rejected';
     case Withdrawn = 'withdrawn';
 
+    /** A client's invitation nobody answered within Application::INVITATION_LIFETIME_HOURS. */
+    case Expired = 'expired';
+
     /**
      * Get the display label for the status.
      */

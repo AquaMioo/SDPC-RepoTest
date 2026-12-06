@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ApplicationSource;
 use App\Enums\ApplicationStatus;
 use App\Notifications\Client\ApplicationReceived;
+use Carbon\CarbonInterface;
 use Database\Factories\ApplicationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -42,6 +43,12 @@ class Application extends Model
 {
     /** @use HasFactory<ApplicationFactory> */
     use HasFactory;
+
+    /**
+     * How long a client's invitation waits for its student before it expires
+     * (spec 2026-12-06), counted from the moment it was sent.
+     */
+    public const INVITATION_LIFETIME_HOURS = 72;
 
     /**
      * Bootstrap the model and its traits.
@@ -118,6 +125,20 @@ class Application extends Model
     }
 
     /**
+     * Determine if this is an invitation still waiting on its student after
+     * its INVITATION_LIFETIME_HOURS have run out.
+     *
+     * The scheduler (routes/console.php) marks these Expired every minute;
+     * this catches one acted on inside that minute.
+     */
+    public function hasLapsed(): bool
+    {
+        return $this->awaitsStudentDecision()
+            && $this->created_at !== null
+            && $this->created_at->lte(self::invitationCutoff());
+    }
+
+    /**
      * Determine if this one is the client's to decide: a student applied and
      * the business has not accepted or rejected them yet.
      */
@@ -189,6 +210,44 @@ class Application extends Model
         $query->where('user_id', $student->id)
             ->where('source', ApplicationSource::Invited)
             ->awaitingDecision();
+    }
+
+    /**
+     * Scope the query to invitations still waiting on their student and not
+     * yet past their INVITATION_LIFETIME_HOURS.
+     *
+     * A posting holds one of these at a time (spec 2026-12-06).
+     *
+     * @param  Builder<$this>  $query
+     */
+    #[Scope]
+    protected function pendingInvitations(Builder $query): void
+    {
+        $query->where('source', ApplicationSource::Invited)
+            ->awaitingDecision()
+            ->where('created_at', '>', self::invitationCutoff());
+    }
+
+    /**
+     * Scope the query to invitations nobody answered within their
+     * INVITATION_LIFETIME_HOURS, which are due to be marked Expired.
+     *
+     * @param  Builder<$this>  $query
+     */
+    #[Scope]
+    protected function lapsedInvitations(Builder $query): void
+    {
+        $query->where('source', ApplicationSource::Invited)
+            ->awaitingDecision()
+            ->where('created_at', '<=', self::invitationCutoff());
+    }
+
+    /**
+     * The moment before which an unanswered invitation has expired.
+     */
+    protected static function invitationCutoff(): CarbonInterface
+    {
+        return now()->subHours(self::INVITATION_LIFETIME_HOURS);
     }
 
     /**

@@ -145,12 +145,20 @@ class StudentProfileController extends Controller
                 ->forTeam($request->user()->currentTeam)
                 ->whereIn('status', [ProjectStatus::Open, ProjectStatus::PendingReview, ProjectStatus::InProgress])
                 ->whereNotIn('id', $links->pluck('project.id'))
+                /*
+                 * A posting with an invitation still pending to another
+                 * student is listed but cannot be picked (spec 2026-12-06):
+                 * one pending invitation per posting, which
+                 * ProjectApplicationController::invite enforces.
+                 */
+                ->with(['applications' => fn ($applications) => $applications->pendingInvitations()->with('student')])
                 ->orderBy('title')
                 ->get(['id', 'slug', 'title'])
                 ->map(fn (Project $project) => [
                     'id' => $project->id,
                     'slug' => $project->slug,
                     'title' => $project->title,
+                    'pendingInvitee' => $project->applications->first()?->student->name,
                 ])
                 ->values(),
 

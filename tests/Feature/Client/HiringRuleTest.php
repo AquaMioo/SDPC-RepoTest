@@ -32,6 +32,8 @@ class HiringRuleTest extends TestCase
         $new = $this->student();
         $experienced = $this->student(experienced: true);
         $posting = Project::factory()->create(['team_id' => $client->current_team_id, 'status' => ProjectStatus::Open]);
+        /* A posting holds one pending invitation at a time (spec 2026-12-06), so the second student gets their own. */
+        $secondPosting = Project::factory()->create(['team_id' => $client->current_team_id, 'status' => ProjectStatus::Open]);
 
         $this->actingAs($client)
             ->get(route('recruit.index', ['current_team' => $client->currentTeam]))
@@ -46,9 +48,10 @@ class HiringRuleTest extends TestCase
             ->assertOk();
 
         $invite = route('projects.invitations.store', ['current_team' => $client->currentTeam, 'project' => $posting]);
+        $secondInvite = route('projects.invitations.store', ['current_team' => $client->currentTeam, 'project' => $secondPosting]);
 
         $this->actingAs($client)->post($invite, ['user_id' => $experienced->id])->assertSessionHasNoErrors();
-        $this->actingAs($client)->post($invite, ['user_id' => $new->id])->assertSessionHasNoErrors();
+        $this->actingAs($client)->post($secondInvite, ['user_id' => $new->id])->assertSessionHasNoErrors();
 
         $this->assertSame(2, Application::query()->count());
     }
@@ -59,6 +62,8 @@ class HiringRuleTest extends TestCase
         $new = $this->student();
         $experienced = $this->student(experienced: true);
         $posting = Project::factory()->create(['team_id' => $client->current_team_id, 'status' => ProjectStatus::Open]);
+        /* A posting holds one pending invitation at a time (spec 2026-12-06), so the second student gets their own. */
+        $secondPosting = Project::factory()->create(['team_id' => $client->current_team_id, 'status' => ProjectStatus::Open]);
 
         $this->actingAs($client)
             ->get(route('recruit.index', ['current_team' => $client->currentTeam]))
@@ -66,9 +71,10 @@ class HiringRuleTest extends TestCase
                 ->has('students.data', 2)));
 
         $invite = route('projects.invitations.store', ['current_team' => $client->currentTeam, 'project' => $posting]);
+        $secondInvite = route('projects.invitations.store', ['current_team' => $client->currentTeam, 'project' => $secondPosting]);
 
         $this->actingAs($client)->post($invite, ['user_id' => $experienced->id])->assertSessionHasNoErrors();
-        $this->actingAs($client)->post($invite, ['user_id' => $new->id])->assertSessionHasNoErrors();
+        $this->actingAs($client)->post($secondInvite, ['user_id' => $new->id])->assertSessionHasNoErrors();
 
         $this->assertSame(2, Application::query()->count());
     }

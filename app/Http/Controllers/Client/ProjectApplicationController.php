@@ -15,7 +15,9 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Client\ProjectInvitation;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -75,11 +77,36 @@ class ProjectApplicationController extends Controller
     {
         $student = $request->integer('user_id');
 
-        $application = $project->applications()->create([
-            'user_id' => $student,
-            'status' => ApplicationStatus::Pending,
-            'source' => ApplicationSource::Invited,
-        ]);
+        $application = DB::transaction(function () use ($project, $student): Application {
+            /*
+             * One pending invitation per posting (spec 2026-12-06): another
+             * student can be invited once that one declines, the client
+             * cancels it, or it expires after 72 hours. Checked under a lock
+             * on the posting's row, so two tabs or a double click cannot both
+             * find it free.
+             */
+            Project::query()->whereKey($project->id)->lockForUpdate()->first();
+
+            $pending = $project->applications()
+                ->pendingInvitations()
+                ->with('student')
+                ->first();
+
+            if ($pending !== null) {
+                throw ValidationException::withMessages([
+                    'user_id' => __('Your invitation to :name for “:project” is still pending. You can invite another student once they decline it or it expires.', [
+                        'name' => $pending->student->name,
+                        'project' => $project->title,
+                    ]),
+                ]);
+            }
+
+            return $project->applications()->create([
+                'user_id' => $student,
+                'status' => ApplicationStatus::Pending,
+                'source' => ApplicationSource::Invited,
+            ]);
+        });
 
         /*
          * Open the thread with the invitation rather than waiting for someone
