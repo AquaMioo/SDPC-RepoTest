@@ -42,6 +42,7 @@ import {
 } from '@/components/ui/tooltip';
 import { useCurrentTeam } from '@/hooks/use-current-team';
 import { update as profileUpdate } from '@/routes/student/profile';
+import { update as teamDescriptionUpdate } from '@/routes/teams/description';
 
 const MUTED = (pct: number) =>
     `color-mix(in srgb, var(--color-text) ${pct}%, transparent)`;
@@ -91,6 +92,12 @@ type Props = {
         proficiencies: { value: string; label: string }[];
     };
     maximumSkills: number;
+    /**
+     * The Tier I team this student is (spec 2026-12-06): Group Name, Group
+     * Description and every member's skills combined. Null for a Tier II
+     * student, who works alone.
+     */
+    group: StudentGroupSummary | null;
     photoLimits: { megabytes: number; pixels: number };
     isVerifiedStudent: boolean;
     /**
@@ -98,6 +105,18 @@ type Props = {
      * (spec 2026-12-03), each true once done. Null once the profile is complete.
      */
     requiredSections: { description: boolean; skills: boolean } | null;
+};
+
+/** A Tier I team as the profile page shows it (StudentGroup on the server). */
+type StudentGroupSummary = {
+    teamSlug: string;
+    name: string;
+    description: string | null;
+    hasOwnDescription: boolean;
+    skills: string[];
+    memberCount: number;
+    /** The Project Manager writes the Group Description. */
+    canEditDescription: boolean;
 };
 
 /**
@@ -116,6 +135,7 @@ export default function StudentProfilePage({
     languages,
     options,
     maximumSkills,
+    group,
     photoLimits,
     isVerifiedStudent,
     requiredSections,
@@ -438,6 +458,18 @@ export default function StudentProfilePage({
                     </div>
 
                     <div style={{ display: 'grid', gap: 16 }}>
+                        {/*
+                         * A Tier I student is a team (spec 2026-12-06): the
+                         * group's own cards come first, the student's personal
+                         * Description and Skills — which feed them — after.
+                         */}
+                        {group && (
+                            <>
+                                <GroupDescriptionCard group={group} />
+                                <GroupSkillsCard group={group} />
+                            </>
+                        )}
+
                         <DescriptionCard
                             editable={editable}
                             headline={profile.headline}
@@ -777,6 +809,183 @@ function DescriptionCard({
                         </Empty>
                     )}
                 </>
+            )}
+        </Panel>
+    );
+}
+
+/**
+ * The Group Description: the team's own words, written by its Project
+ * Manager. Until they write one, clients read the representative's own
+ * Description, which is what shows here too.
+ */
+function GroupDescriptionCard({ group }: { group: StudentGroupSummary }) {
+    const [editing, setEditing] = useState(false);
+
+    const form = useForm({
+        description: group.hasOwnDescription ? (group.description ?? '') : '',
+    });
+
+    const cancel = () => {
+        form.setData({
+            description: group.hasOwnDescription
+                ? (group.description ?? '')
+                : '',
+        });
+        form.clearErrors();
+        setEditing(false);
+    };
+
+    const save = () =>
+        form.patch(teamDescriptionUpdate.url(group.teamSlug), {
+            preserveScroll: true,
+            onSuccess: () => setEditing(false),
+        });
+
+    return (
+        <Panel
+            style={{ padding: 20, gap: 12 }}
+            className="profile-card"
+            data-test="group-description"
+        >
+            <Heading
+                editable={group.canEditDescription && !editing}
+                onEdit={() => {
+                    form.clearErrors();
+                    setEditing(true);
+                }}
+                label="Edit the group description"
+            >
+                Group Description
+            </Heading>
+
+            <span
+                style={{
+                    fontSize: 10,
+                    letterSpacing: '0.1em',
+                    textTransform: 'uppercase',
+                    color: MUTED(50),
+                }}
+            >
+                {group.name} ·{' '}
+                {group.memberCount === 1
+                    ? '1 member'
+                    : `${group.memberCount} members`}
+            </span>
+
+            {editing ? (
+                <form
+                    className="profile-inline-form"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        save();
+                    }}
+                    style={{ display: 'grid', gap: 12 }}
+                >
+                    <div className="field">
+                        <label htmlFor="group-description">
+                            What your team builds
+                        </label>
+                        <Textarea
+                            id="group-description"
+                            rows={6}
+                            maxLength={2000}
+                            autoFocus
+                            value={form.data.description}
+                            placeholder="What your team builds, who you build it for, and how you work together."
+                            onChange={(event) =>
+                                form.setData('description', event.target.value)
+                            }
+                        />
+                        <InputError
+                            message={form.errors.description}
+                            className="mt-1 text-[11px]"
+                        />
+                    </div>
+
+                    <div
+                        style={{
+                            display: 'flex',
+                            gap: 8,
+                            justifyContent: 'flex-end',
+                        }}
+                    >
+                        <Btn
+                            type="button"
+                            variant="ghost"
+                            disabled={form.processing}
+                            onClick={cancel}
+                        >
+                            Cancel
+                        </Btn>
+                        <Btn
+                            type="submit"
+                            variant="secondary"
+                            disabled={form.processing}
+                        >
+                            Save
+                        </Btn>
+                    </div>
+                </form>
+            ) : group.description ? (
+                group.description.split(/\n{2,}/).map((paragraph, index) => (
+                    <p
+                        key={index}
+                        style={{
+                            margin: 0,
+                            fontSize: 13,
+                            lineHeight: 1.7,
+                            color: MUTED(78),
+                        }}
+                    >
+                        {paragraph}
+                    </p>
+                ))
+            ) : (
+                <Empty>
+                    {group.canEditDescription
+                        ? 'Say what your team builds. Clients read this on your team card.'
+                        : 'Your Project Manager has not written one yet.'}
+                </Empty>
+            )}
+        </Panel>
+    );
+}
+
+/**
+ * The Group Skills: every Tier I member's skills, each once. Read-only here —
+ * each member edits their own under Skills, and the group follows.
+ */
+function GroupSkillsCard({ group }: { group: StudentGroupSummary }) {
+    return (
+        <Panel
+            style={{ padding: 20, gap: 12 }}
+            className="profile-card"
+            data-test="group-skills"
+        >
+            <h5 style={{ margin: 0 }}>Group Skills</h5>
+
+            <span
+                style={{
+                    fontSize: 10,
+                    letterSpacing: '0.1em',
+                    textTransform: 'uppercase',
+                    color: MUTED(50),
+                }}
+            >
+                Combined from every member
+            </span>
+
+            {group.skills.length === 0 ? (
+                <Empty>No skills listed yet.</Empty>
+            ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {group.skills.map((skill) => (
+                        <Tag key={skill} variant="neutral">
+                            {skill}
+                        </Tag>
+                    ))}
+                </div>
             )}
         </Panel>
     );

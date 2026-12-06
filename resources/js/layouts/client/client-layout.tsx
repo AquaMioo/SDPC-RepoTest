@@ -52,6 +52,11 @@ type SharedProps = {
         status?: string | null;
         /** A student without a Description and skills yet (spec 2026-12-03). */
         mustCompleteProfile?: boolean;
+        /**
+         * False for a Tier II student, who works alone and has no Team
+         * section (spec 2026-12-06); true for clients and Tier I students.
+         */
+        canManageTeam?: boolean;
     };
     /** Unread MESSAGES (not threads), counted by Conversation::unreadMessageCountFor. */
     unreadMessages?: number;
@@ -245,8 +250,13 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
                    * teamsIndex takes no team argument: settings/teams is one of
                    * the few screens not mounted on the {current_team} prefix,
                    * because it is where you go to change which team that is.
+                   *
+                   * Absent for a Tier II student, who works as an independent
+                   * developer with no team to manage (spec 2026-12-06).
                    */
-                  { label: 'Team', href: teamsIndex.url() },
+                  page.props.auth?.canManageTeam === false
+                      ? null
+                      : { label: 'Team', href: teamsIndex.url() },
               ]
             : [
                   { label: 'Dashboard', href: clientDashboard.url(team.slug) },

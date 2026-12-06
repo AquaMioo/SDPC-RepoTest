@@ -10,6 +10,7 @@ use Database\Factories\ApplicationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -139,6 +140,20 @@ class Application extends Model
     }
 
     /**
+     * Determine if the business can still take this invitation back.
+     *
+     * Only while the student has not answered it, it has not expired, and no
+     * agreement has been drafted from it (spec 2026-12-06). Once the student
+     * accepts, there is a contract to protect instead.
+     */
+    public function canBeCancelled(): bool
+    {
+        return $this->awaitsStudentDecision()
+            && ! $this->hasLapsed()
+            && $this->agreements()->doesntExist();
+    }
+
+    /**
      * Determine if this one is the client's to decide: a student applied and
      * the business has not accepted or rejected them yet.
      */
@@ -162,6 +177,33 @@ class Application extends Model
     public function agreement(): HasOne
     {
         return $this->hasOne(Agreement::class)->latestOfMany('version');
+    }
+
+    /**
+     * The students building this project beside the one it was accepted for.
+     *
+     * The members of the team its agreement names as the team building it
+     * (agreements.student_team_id), in the order they joined — before an
+     * agreement exists, the student's own build team (User::buildTeam). None
+     * for a Tier II student, who works alone (spec 2026-12-06), so a former
+     * teammate is not on their build.
+     *
+     * @return EloquentCollection<int, User>
+     */
+    public function buildTeammates(): EloquentCollection
+    {
+        $agreement = $this->agreement;
+        $team = $agreement !== null ? $agreement->studentTeam : $this->student?->buildTeam();
+
+        if ($team === null) {
+            return new EloquentCollection;
+        }
+
+        return $team->members()
+            ->where('users.id', '!=', $this->user_id)
+            ->orderBy('team_members.id')
+            ->with('studentProfile')
+            ->get();
     }
 
     /**

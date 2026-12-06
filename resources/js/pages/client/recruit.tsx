@@ -18,6 +18,7 @@ import UserAvatar from '@/components/sdpc/user-avatar';
 import { Input } from '@/components/ui/input';
 import { useCurrentTeam } from '@/hooks/use-current-team';
 import { store as messagesStore } from '@/routes/messages';
+import { destroy as invitationsDestroy } from '@/routes/projects/invitations';
 import { index as recruitIndex } from '@/routes/recruit';
 import { show as studentsShow } from '@/routes/students';
 import type { Paginated, StudentCard } from '@/types/client';
@@ -235,6 +236,16 @@ export default function Recruit({
                                         user: student.id,
                                     })}
                                     onMessage={() => message(student)}
+                                    onCancelInvitation={(invitation) =>
+                                        router.delete(
+                                            invitationsDestroy.url({
+                                                current_team: team.slug,
+                                                project: invitation.projectSlug,
+                                                application: invitation.id,
+                                            }),
+                                            { preserveScroll: true },
+                                        )
+                                    }
                                 />
                             ))}
                         </Panel>
@@ -336,11 +347,15 @@ function StudentRow({
     profileHref,
     isFirst,
     onMessage,
+    onCancelInvitation,
 }: {
     student: StudentCard;
     profileHref: string;
     isFirst: boolean;
     onMessage: () => void;
+    onCancelInvitation: (
+        invitation: StudentCard['pendingInvitations'][number],
+    ) => void;
 }) {
     /*
      * "4th yr BSIT" is one fact, not two, so the year and the course are
@@ -388,7 +403,21 @@ function StudentRow({
                                 aria-label="Verified student"
                             />
                         )}
+                        {student.isTeam && (
+                            <Tag variant="accent" data-test="team-badge">
+                                Team · {student.memberCount}{' '}
+                                {student.memberCount === 1
+                                    ? 'member'
+                                    : 'members'}
+                            </Tag>
+                        )}
                     </div>
+
+                    {student.representative !== null && (
+                        <div className="text-[11.5px] text-muted-foreground">
+                            Represented by {student.representative}
+                        </div>
+                    )}
 
                     {student.isDeactivated && <DeactivatedTag />}
                     {/* Every student is listed; a full one says so here, so
@@ -417,7 +446,12 @@ function StudentRow({
                     )}
 
                     <div className="text-[11.5px] text-muted-foreground">
-                        {[student.location, student.school]
+                        {[
+                            student.location,
+                            student.isTeam
+                                ? student.schools.join(', ')
+                                : student.school,
+                        ]
                             .filter(Boolean)
                             .join(' · ')}
                     </div>
@@ -433,13 +467,36 @@ function StudentRow({
                 </Btn>
             </div>
 
+            {/* Group Description for a team, Description for an individual (spec 2026-12-06). */}
+            {student.description && (
+                <div className="flex max-w-[76ch] flex-col gap-0.5">
+                    <span className="text-[10px] tracking-[0.1em] text-muted-foreground uppercase">
+                        {student.isTeam ? 'Group Description' : 'Description'}
+                    </span>
+                    <p className="m-0 line-clamp-2 text-[12.5px] leading-relaxed">
+                        {student.description}
+                    </p>
+                </div>
+            )}
+
             {student.skills.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                    {student.skills.map((skill) => (
-                        <Tag key={skill} variant="outline">
-                            {skill}
-                        </Tag>
-                    ))}
+                <div className="flex flex-col gap-1">
+                    <span className="text-[10px] tracking-[0.1em] text-muted-foreground uppercase">
+                        {student.isTeam ? 'Group Skills' : 'Skills'}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                        {student.skills.map((skill) => (
+                            <Tag key={skill} variant="outline">
+                                {skill}
+                            </Tag>
+                        ))}
+                        {student.skillCount > student.skills.length && (
+                            <Tag variant="neutral">
+                                +{student.skillCount - student.skills.length}{' '}
+                                more
+                            </Tag>
+                        )}
+                    </div>
                 </div>
             )}
 
@@ -459,6 +516,28 @@ function StudentRow({
                     ))}
                 </div>
             )}
+
+            {/*
+             * An invitation this business sent that is still waiting on them,
+             * so the client is never stuck with it (spec 2026-12-06): it says
+             * so, and can be taken back here.
+             */}
+            {student.pendingInvitations.map((invitation) => (
+                <div
+                    key={invitation.id}
+                    data-test="recruit-pending-invitation"
+                    className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground"
+                >
+                    <Tag variant="outline">Invitation pending</Tag>
+                    <span className="mr-auto">{invitation.projectTitle}</span>
+                    <Btn
+                        variant="ghost"
+                        onClick={() => onCancelInvitation(invitation)}
+                    >
+                        Cancel invitation
+                    </Btn>
+                </div>
+            ))}
 
             {/* The reasoning, not just the number — a percentage alone
                 decides nothing. */}
@@ -491,7 +570,7 @@ function StudentRow({
                     variant="ghost"
                     title={
                         student.messageableProjectId === null
-                            ? 'Invite this student to one of your postings first — an invitation is what opens a thread.'
+                            ? `Invite this ${student.isTeam ? 'team' : 'student'} to one of your postings first — an invitation is what opens a thread.`
                             : undefined
                     }
                     onClick={onMessage}

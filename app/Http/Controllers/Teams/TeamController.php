@@ -18,6 +18,7 @@ use App\Models\Membership;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Teams\RemovalVoteStarted;
+use App\Support\StudentGroup;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +51,14 @@ class TeamController extends Controller
     {
         return [
             'teams' => $user->toUserTeams(includeCurrent: true),
+            /*
+             * The student's Tier I group (spec 2026-12-06): Group Name, Group
+             * Description and the Group Skills of every member combined, plus
+             * whether this viewer writes the description (the Project
+             * Manager). Null for a client; Tier II students never reach this
+             * page (EnsureStudentCanManageTeam).
+             */
+            'group' => $this->group($user),
             /*
              * Nobody creates a team here any more.
              *
@@ -265,6 +274,50 @@ class TeamController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Team updated.')]);
 
         return to_route('teams.edit', ['team' => $team->slug]);
+    }
+
+    /**
+     * Save a Tier I team's Group Description (spec 2026-12-06).
+     *
+     * Written by whoever may update the team — its Project Manager — from the
+     * Team page or the profile page; back to wherever it was saved from. An
+     * empty description falls back to the representative's own Description
+     * (StudentGroup::description), so nothing ever shows blank.
+     */
+    public function updateDescription(Request $request, Team $team): RedirectResponse
+    {
+        Gate::authorize('update', $team);
+
+        abort_unless(StudentGroup::for($request->user())?->team->is($team) === true, 403);
+
+        $validated = $request->validate([
+            'description' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $team->update(['description' => trim((string) ($validated['description'] ?? '')) ?: null]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Group description saved.')]);
+
+        return back();
+    }
+
+    /**
+     * The viewer's Tier I group, shaped for the Team and profile pages.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function group(User $user): ?array
+    {
+        $group = $user->isStudent() ? StudentGroup::for($user) : null;
+
+        if ($group === null) {
+            return null;
+        }
+
+        return [
+            ...$group->toArray(),
+            'canEditDescription' => $user->can('update', $group->team),
+        ];
     }
 
     /**

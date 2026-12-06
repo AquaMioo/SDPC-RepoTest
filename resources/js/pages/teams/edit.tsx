@@ -35,6 +35,7 @@ import {
 } from '@/components/ui/tooltip';
 import TeamsIndex from '@/pages/teams/index';
 import { edit, index, update } from '@/routes/teams';
+import { update as updateDescription } from '@/routes/teams/description';
 import { update as updateMember } from '@/routes/teams/members';
 import type {
     RoleOption,
@@ -197,7 +198,9 @@ export default function TeamEdit({
                                             <>
                                                 <div className="grid gap-2">
                                                     <Label htmlFor="name">
-                                                        Team name
+                                                        {isStudentTeam
+                                                            ? 'Group name'
+                                                            : 'Team name'}
                                                     </Label>
                                                     <Input
                                                         id="name"
@@ -223,6 +226,70 @@ export default function TeamEdit({
                                             </>
                                         )}
                                     </Form>
+
+                                    {/*
+                                     * A Tier I team's Group Description (spec
+                                     * 2026-12-06): what clients read on its
+                                     * card, written by the Project Manager.
+                                     */}
+                                    {background.group?.canEditDescription &&
+                                        background.group.teamSlug ===
+                                            team.slug && (
+                                            <Form
+                                                {...updateDescription.form(
+                                                    team.slug,
+                                                )}
+                                                options={{
+                                                    preserveScroll: true,
+                                                }}
+                                                className="space-y-6"
+                                            >
+                                                {({ errors, processing }) => (
+                                                    <>
+                                                        <div className="grid gap-2">
+                                                            <Label htmlFor="description">
+                                                                Group
+                                                                description
+                                                            </Label>
+                                                            <textarea
+                                                                id="description"
+                                                                name="description"
+                                                                data-test="team-description-input"
+                                                                rows={4}
+                                                                maxLength={2000}
+                                                                defaultValue={
+                                                                    background
+                                                                        .group
+                                                                        ?.hasOwnDescription
+                                                                        ? (background
+                                                                              .group
+                                                                              .description ??
+                                                                          '')
+                                                                        : ''
+                                                                }
+                                                                placeholder="What your team builds, who you build it for, and how you work together."
+                                                                className="rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                                            />
+                                                            <InputError
+                                                                message={
+                                                                    errors.description
+                                                                }
+                                                            />
+                                                        </div>
+
+                                                        <Button
+                                                            type="submit"
+                                                            variant="outline"
+                                                            disabled={
+                                                                processing
+                                                            }
+                                                        >
+                                                            Save description
+                                                        </Button>
+                                                    </>
+                                                )}
+                                            </Form>
+                                        )}
                                 </>
                             ) : (
                                 <>

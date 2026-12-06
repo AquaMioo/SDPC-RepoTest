@@ -41,20 +41,29 @@ class RespondToInvitation
     public function accept(Application $application): Application
     {
         /*
-         * An invitation expires 72 hours after it was sent (spec 2026-12-06).
-         * The scheduler marks it within the minute; one accepted inside that
-         * minute is marked here, outside the transaction so the mark stays,
-         * and refused all the same.
+         * A cancelled, expired or already answered invitation is refused in
+         * words (spec 2026-12-06). One past its 72 hours is marked Expired
+         * here, outside the transaction so the mark stays, in case the
+         * scheduler has not got to it yet.
          */
-        if ($application->hasLapsed()) {
-            $application->update(['status' => ApplicationStatus::Expired]);
-
-            throw ValidationException::withMessages([
-                'application' => __('This invitation expired 72 hours after it was sent, so it can no longer be accepted.'),
-            ]);
+        if (($reason = $this->closedReason($application)) !== null) {
+            throw ValidationException::withMessages(['application' => $reason]);
         }
 
         return DB::transaction(function () use ($application): Application {
+            /*
+             * Locked, as CancelInvitation locks it: a client cancelling at the
+             * same moment either lands first — and this refuses — or finds it
+             * accepted and is told so.
+             */
+            $locked = Application::query()->lockForUpdate()->find($application->id);
+
+            if ($locked === null || ! $locked->awaitsStudentDecision()) {
+                throw ValidationException::withMessages([
+                    'application' => $this->reasonFor($locked ?? $application),
+                ]);
+            }
+
             /*
              * An archived posting is not available for invitations (spec
              * 2026-12-04): one sent before the client archived it waits until
@@ -124,6 +133,35 @@ class RespondToInvitation
 
             return $application->refresh();
         });
+    }
+
+    /**
+     * Why the invitation can no longer be accepted, or null while it can.
+     *
+     * Marks one past its 72 hours Expired on the way, as the scheduler would
+     * within the minute.
+     */
+    public function closedReason(Application $application): ?string
+    {
+        if ($application->hasLapsed()) {
+            $application->update(['status' => ApplicationStatus::Expired]);
+        }
+
+        return $application->awaitsStudentDecision() ? null : $this->reasonFor($application);
+    }
+
+    /**
+     * The student's words for a closed invitation.
+     */
+    protected function reasonFor(Application $application): string
+    {
+        return match ($application->status) {
+            ApplicationStatus::Cancelled => __('The client cancelled this invitation, so it can no longer be accepted.'),
+            ApplicationStatus::Expired => __('This invitation expired 72 hours after it was sent, so it can no longer be accepted.'),
+            ApplicationStatus::Accepted => __('You have already accepted this invitation.'),
+            ApplicationStatus::Withdrawn => __('You have already declined this invitation.'),
+            default => __('This invitation is closed, so it can no longer be accepted.'),
+        };
     }
 
     /**

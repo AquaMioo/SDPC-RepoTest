@@ -22,6 +22,7 @@ use App\Models\Project;
 use App\Models\Team;
 use App\Models\User;
 use App\Support\MeetingScheduling;
+use App\Support\StudentTier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -677,7 +678,9 @@ class ConversationController extends Controller
         $state['isThreadOwner'] = $active->user_id === $user->id;
         $state['needsTeam'] = $state['isThreadOwner']
             && $team === null
-            && ($user->currentTeam === null || $user->currentTeam->isSolo());
+            && ($user->currentTeam === null || $user->currentTeam->isSolo())
+            /* A Tier II student works alone (spec 2026-12-06): no "you need a team" banner. */
+            && ! ($user->isStudent() && StudentTier::isTierTwo($user));
 
         if ($team === null) {
             return $state;

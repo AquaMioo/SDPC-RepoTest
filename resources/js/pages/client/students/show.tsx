@@ -15,16 +15,39 @@ import {
 } from '@/components/sdpc/ratings';
 import type { Review } from '@/components/sdpc/ratings';
 import { Tag } from '@/components/sdpc/tag';
+import UserAvatar from '@/components/sdpc/user-avatar';
 import { Button } from '@/components/ui/button';
 import { useCurrentTeam } from '@/hooks/use-current-team';
 import { REVIEW_ACCEPT, REVIEW_REJECT } from '@/lib/application-review';
 import { update as applicationsUpdate } from '@/routes/applications';
 import { store as messagesStore } from '@/routes/messages';
 import { show as projectsShow } from '@/routes/projects';
-import { store as invitationsStore } from '@/routes/projects/invitations';
+import {
+    destroy as invitationsDestroy,
+    store as invitationsStore,
+} from '@/routes/projects/invitations';
 import type { StudentTierSummary } from '@/types';
 
 type Props = {
+    /**
+     * The Tier I team this profile stands for (spec 2026-12-06), or null for
+     * a Tier II student shown as an individual. Invitations and messages still
+     * go to `student`, the team's representative.
+     */
+    group: {
+        name: string;
+        description: string | null;
+        skills: string[];
+        memberCount: number;
+        schools: string[];
+        members: {
+            id: number;
+            name: string;
+            avatarUrl: string | null;
+            role: string;
+            isRepresentative: boolean;
+        }[];
+    } | null;
     student: {
         id: number;
         name: string;
@@ -69,11 +92,14 @@ type Props = {
         }[];
     };
     existingApplications: {
+        id: number;
         projectId: number;
         projectSlug: string;
         projectTitle: string;
         statusLabel: string;
         isAccepted: boolean;
+        /** A pending invitation this business sent, which it may take back (spec 2026-12-06). */
+        canCancel: boolean;
     }[];
     /** The student's own applications to this business, still waiting for an answer. */
     pendingApplications: {
@@ -101,6 +127,7 @@ type Props = {
 };
 
 export default function StudentProfile({
+    group,
     student,
     existingApplications,
     pendingApplications,
@@ -163,6 +190,17 @@ export default function StudentProfile({
         );
     };
 
+    /* Take back a pending invitation; a refusal comes back as a toast. */
+    const cancelInvitation = (projectSlug: string, applicationId: number) =>
+        router.delete(
+            invitationsDestroy.url({
+                current_team: team.slug,
+                project: projectSlug,
+                application: applicationId,
+            }),
+            { preserveScroll: true },
+        );
+
     /** Opens the thread for this student and one of your postings. */
     const message = (project: number) =>
         router.post(messagesStore.url(team.slug), {
@@ -172,7 +210,7 @@ export default function StudentProfile({
 
     return (
         <>
-            <Head title={student.name} />
+            <Head title={group?.name ?? student.name} />
 
             <div className="mx-auto grid max-w-[clamp(1060px,100vw_-_320px,1600px)] items-start gap-6 px-4 pt-6 pb-[72px] sm:px-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:px-8">
                 <div className="flex min-w-0 flex-col gap-4">
@@ -180,7 +218,28 @@ export default function StudentProfile({
                         <div className="flex items-center gap-4">
                             <StudentAvatar url={student.avatarUrl} />
                             <div className="mr-auto min-w-0">
-                                <h3 className="m-0">{student.name}</h3>
+                                {/* A Tier I team is shown under its Group Name (spec 2026-12-06). */}
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h3 className="m-0">
+                                        {group?.name ?? student.name}
+                                    </h3>
+                                    {group && (
+                                        <Tag
+                                            variant="accent"
+                                            data-test="team-badge"
+                                        >
+                                            Team · {group.memberCount}{' '}
+                                            {group.memberCount === 1
+                                                ? 'member'
+                                                : 'members'}
+                                        </Tag>
+                                    )}
+                                </div>
+                                {group && (
+                                    <div className="text-[12.5px] text-muted-foreground">
+                                        Represented by {student.name}
+                                    </div>
+                                )}
                                 {student.isDeactivated && <DeactivatedTag />}
                                 <RatingLine
                                     rating={student.rating}
@@ -209,15 +268,28 @@ export default function StudentProfile({
                             </Tag>
                         </div>
 
-                        {student.biography && (
-                            <p className="m-0 text-[13.5px] leading-relaxed opacity-85">
-                                {student.biography}
-                            </p>
+                        {(group ? group.description : student.biography) && (
+                            <div className="flex flex-col gap-1">
+                                <PanelKicker>
+                                    {group
+                                        ? 'Group Description'
+                                        : 'Description'}
+                                </PanelKicker>
+                                <p className="m-0 text-[13.5px] leading-relaxed opacity-85">
+                                    {group
+                                        ? group.description
+                                        : student.biography}
+                                </p>
+                            </div>
                         )}
 
-                        {student.school && (
+                        {(group
+                            ? group.schools.length > 0
+                            : student.school) && (
                             <div className="text-[12.5px] text-muted-foreground">
-                                {student.school}
+                                {group
+                                    ? group.schools.join(', ')
+                                    : student.school}
                             </div>
                         )}
 
@@ -230,17 +302,74 @@ export default function StudentProfile({
                         </div>
                     </Panel>
 
-                    {student.skills.length > 0 && (
-                        <Panel padding="lg" gap="lg">
-                            <h6 className="m-0">Skills</h6>
-                            <div className="flex flex-wrap gap-1.5">
-                                {student.skills.map((skill) => (
-                                    <Tag key={skill.name} variant="accent">
-                                        {skill.name}
-                                    </Tag>
-                                ))}
-                            </div>
-                        </Panel>
+                    {group ? (
+                        <>
+                            {/* Every Tier I member's skills combined, each once and never capped. */}
+                            {group.skills.length > 0 && (
+                                <Panel
+                                    padding="lg"
+                                    gap="lg"
+                                    data-test="group-skills"
+                                >
+                                    <h6 className="m-0">Group Skills</h6>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {group.skills.map((skill) => (
+                                            <Tag key={skill} variant="accent">
+                                                {skill}
+                                            </Tag>
+                                        ))}
+                                    </div>
+                                </Panel>
+                            )}
+
+                            <Panel
+                                padding="lg"
+                                gap="lg"
+                                data-test="group-members"
+                            >
+                                <h6 className="m-0">Members</h6>
+                                <div className="flex flex-col gap-2.5">
+                                    {group.members.map((member) => (
+                                        <div
+                                            key={member.id}
+                                            className="flex items-center gap-3"
+                                        >
+                                            <UserAvatar
+                                                name={member.name}
+                                                avatarUrl={member.avatarUrl}
+                                                size={32}
+                                            />
+                                            <div className="mr-auto min-w-0">
+                                                <div className="text-[13.5px]">
+                                                    {member.name}
+                                                </div>
+                                                <div className="text-[11.5px] text-muted-foreground">
+                                                    {member.role}
+                                                </div>
+                                            </div>
+                                            {member.isRepresentative && (
+                                                <Tag variant="outline">
+                                                    Representative
+                                                </Tag>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            </Panel>
+                        </>
+                    ) : (
+                        student.skills.length > 0 && (
+                            <Panel padding="lg" gap="lg">
+                                <h6 className="m-0">Skills</h6>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {student.skills.map((skill) => (
+                                        <Tag key={skill.name} variant="accent">
+                                            {skill.name}
+                                        </Tag>
+                                    ))}
+                                </div>
+                            </Panel>
+                        )
                     )}
 
                     {/*
@@ -454,6 +583,23 @@ export default function StudentProfile({
                                         >
                                             {application.statusLabel}
                                         </Tag>
+                                        {/* A pending invitation can be taken
+                                            back (spec 2026-12-06). */}
+                                        {application.canCancel && (
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                data-test="cancel-invitation"
+                                                onClick={() =>
+                                                    cancelInvitation(
+                                                        application.projectSlug,
+                                                        application.id,
+                                                    )
+                                                }
+                                            >
+                                                Cancel invitation
+                                            </Button>
+                                        )}
                                         {/* Messaging opens once both sides
                                             have agreed (spec 2026-12-03). */}
                                         {application.isAccepted && (
@@ -558,9 +704,12 @@ export default function StudentProfile({
                                     </Tag>
                                 </div>
                                 <p className="m-0 text-[12.5px] text-muted-foreground">
-                                    An invitation puts {student.name} on the
-                                    posting's applicant list and opens a thread
-                                    you can message them in.
+                                    An invitation puts{' '}
+                                    {group
+                                        ? `the team ${group.name}`
+                                        : student.name}{' '}
+                                    on the posting's applicant list and opens a
+                                    thread you can message them in.
                                 </p>
                             </div>
 

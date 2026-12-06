@@ -10,6 +10,7 @@ use App\Http\Controllers\Teams\RepresentativeAppealController;
 use App\Http\Controllers\Teams\TeamController;
 use App\Http\Controllers\Teams\TeamInvitationController;
 use App\Http\Controllers\Teams\TeamMemberController;
+use App\Http\Middleware\EnsureStudentCanManageTeam;
 use App\Http\Middleware\EnsureTeamMembership;
 use App\Http\Middleware\RequirePasswordUnlessFirstPassword;
 use Illuminate\Support\Facades\Route;
@@ -76,29 +77,41 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:6,1')
         ->name('user-password.update');
 
-    Route::get('settings/teams', [TeamController::class, 'index'])->name('teams.index');
-    Route::post('settings/teams', [TeamController::class, 'store'])->name('teams.store');
+    /*
+     * Team management is closed to Tier II students, who work as independent
+     * developers (spec 2026-12-06): a page visit goes to their dashboard with
+     * the reason, anything else is a 403. Their team record stays, so
+     * {current_team} routing keeps working everywhere else.
+     */
+    Route::middleware(EnsureStudentCanManageTeam::class)->group(function () {
+        Route::get('settings/teams', [TeamController::class, 'index'])->name('teams.index');
+        Route::post('settings/teams', [TeamController::class, 'store'])->name('teams.store');
+    });
 
     Route::middleware(EnsureTeamMembership::class)->group(function () {
-        Route::get('settings/teams/{team}', [TeamController::class, 'edit'])->name('teams.edit');
-        Route::patch('settings/teams/{team}', [TeamController::class, 'update'])->name('teams.update');
-        Route::delete('settings/teams/{team}', [TeamController::class, 'destroy'])->name('teams.destroy');
-        Route::post('settings/teams/{team}/switch', [TeamController::class, 'switch'])->name('teams.switch');
-        Route::delete('settings/teams/{team}/leave', [TeamController::class, 'leave'])->name('teams.leave');
+        Route::middleware(EnsureStudentCanManageTeam::class)->group(function () {
+            Route::get('settings/teams/{team}', [TeamController::class, 'edit'])->name('teams.edit');
+            Route::patch('settings/teams/{team}', [TeamController::class, 'update'])->name('teams.update');
+            /* A Tier I team's Group Description, written by its Project Manager (spec 2026-12-06). */
+            Route::patch('settings/teams/{team}/description', [TeamController::class, 'updateDescription'])->name('teams.description.update');
+            Route::delete('settings/teams/{team}', [TeamController::class, 'destroy'])->name('teams.destroy');
+            Route::post('settings/teams/{team}/switch', [TeamController::class, 'switch'])->name('teams.switch');
+            Route::delete('settings/teams/{team}/leave', [TeamController::class, 'leave'])->name('teams.leave');
 
-        Route::post('settings/teams/{team}/members', [TeamMemberController::class, 'batchStore'])->name('teams.members.batch');
-        /* Add Teammates' "Username or Email" suggestions (LookUpStudents). */
-        Route::get('settings/teams/{team}/members/suggestions', [TeamMemberController::class, 'suggestions'])
-            ->middleware('throttle:60,1')
-            ->name('teams.members.suggestions');
-        Route::post('settings/teams/{team}/manager', [TeamMemberController::class, 'transferManager'])->name('teams.manager.transfer');
-        Route::patch('settings/teams/{team}/members/{user}', [TeamMemberController::class, 'update'])->name('teams.members.update');
-        Route::delete('settings/teams/{team}/members/{user}', [TeamMemberController::class, 'destroy'])->name('teams.members.destroy');
-        /* The "no" on a removal vote; destroy is the "yes". */
-        Route::post('settings/teams/{team}/members/{user}/keep', [TeamMemberController::class, 'keep'])->name('teams.members.keep');
+            Route::post('settings/teams/{team}/members', [TeamMemberController::class, 'batchStore'])->name('teams.members.batch');
+            /* Add Teammates' "Username or Email" suggestions (LookUpStudents). */
+            Route::get('settings/teams/{team}/members/suggestions', [TeamMemberController::class, 'suggestions'])
+                ->middleware('throttle:60,1')
+                ->name('teams.members.suggestions');
+            Route::post('settings/teams/{team}/manager', [TeamMemberController::class, 'transferManager'])->name('teams.manager.transfer');
+            Route::patch('settings/teams/{team}/members/{user}', [TeamMemberController::class, 'update'])->name('teams.members.update');
+            Route::delete('settings/teams/{team}/members/{user}', [TeamMemberController::class, 'destroy'])->name('teams.members.destroy');
+            /* The "no" on a removal vote; destroy is the "yes". */
+            Route::post('settings/teams/{team}/members/{user}/keep', [TeamMemberController::class, 'keep'])->name('teams.members.keep');
 
-        Route::post('settings/teams/{team}/invitations', [TeamInvitationController::class, 'store'])->name('teams.invitations.store');
-        Route::delete('settings/teams/{team}/invitations/{invitation}', [TeamInvitationController::class, 'destroy'])->name('teams.invitations.destroy');
+            Route::post('settings/teams/{team}/invitations', [TeamInvitationController::class, 'store'])->name('teams.invitations.store');
+            Route::delete('settings/teams/{team}/invitations/{invitation}', [TeamInvitationController::class, 'destroy'])->name('teams.invitations.destroy');
+        });
 
         /* A remaining member asks the client to replace the team's representative on a project. */
         Route::post('settings/teams/{team}/representative-appeals', [RepresentativeAppealController::class, 'store'])

@@ -137,6 +137,17 @@ class JoinTeam
         }
 
         /*
+         * A Tier II student works alone (spec 2026-12-06): no team section,
+         * and no joining one — an invitation sent before they reached Tier II
+         * cannot pull them back into a team either.
+         */
+        if (StudentTier::isTierTwo($user)) {
+            return $toThemselves
+                ? __('You are Tier II now, so you work as an independent developer and cannot join a team.')
+                : __(':name is Tier II, so they work as an independent developer and cannot join a team.', ['name' => $user->name]);
+        }
+
+        /*
          * A student on a build stays with it. A teammate is also caught below
          * (they already sit on someone else's team); this is for the student
          * who holds the project with a team of one.

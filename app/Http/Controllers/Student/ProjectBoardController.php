@@ -13,6 +13,7 @@ use App\Models\Application;
 use App\Models\Project;
 use App\Models\Team;
 use App\Models\User;
+use App\Notifications\Client\ApplicationReceived;
 use App\Services\Recommendation\RecommendationService;
 use App\Services\Recommendation\ScoresProjectsForText;
 use App\Support\StudentTier;
@@ -22,6 +23,7 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -334,12 +336,33 @@ class ProjectBoardController extends Controller
          * The table's unique index would catch this too, but a duplicate here
          * is an ordinary "you already applied", not a 500.
          */
-        $exists = Application::query()
+        $existing = Application::query()
             ->where('project_id', $project->id)
             ->where('user_id', $student->id)
-            ->exists();
+            ->first();
 
-        if ($exists) {
+        /*
+         * An invitation the client cancelled is reopened as this application
+         * rather than blocking it (spec 2026-12-06): the row is one per
+         * student per posting. Sent now, and the business is told, as a new
+         * application would tell it.
+         */
+        if ($existing !== null && $existing->status === ApplicationStatus::Cancelled) {
+            $existing->forceFill([
+                ...$request->validated(),
+                'status' => ApplicationStatus::Pending,
+                'source' => ApplicationSource::Applied,
+                'responded_by' => null,
+                'responded_at' => null,
+                'created_at' => now(),
+            ])->save();
+
+            Notification::send($project->team->members, new ApplicationReceived($existing));
+
+            return back()->with('success', 'Your application has been sent.');
+        }
+
+        if ($existing !== null) {
             throw ValidationException::withMessages([
                 'application' => 'You have already applied to this posting.',
             ]);
@@ -386,6 +409,20 @@ class ProjectBoardController extends Controller
         Application $application,
         RespondToInvitation $respondToInvitation,
     ): RedirectResponse {
+        abort_unless($application->user_id === $request->user()->id, HttpResponse::HTTP_FORBIDDEN);
+
+        /*
+         * A cancelled, expired or already answered invitation is refused in
+         * words, not with a bare 403 (spec 2026-12-06): a toast for the page,
+         * and the error for anything reading the session.
+         */
+        if ($application->source === ApplicationSource::Invited
+            && ($reason = $respondToInvitation->closedReason($application)) !== null) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => $reason, 'id' => 'invitation-closed']);
+
+            return back()->withErrors(['application' => $reason]);
+        }
+
         Gate::authorize('acceptInvitation', $application);
 
         /* Counted first: accepting closes them. */

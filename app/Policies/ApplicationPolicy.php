@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\ApplicationSource;
 use App\Enums\TeamPermission;
 use App\Models\Application;
 use App\Models\User;
@@ -52,6 +53,21 @@ class ApplicationPolicy
     public function declineInvitation(User $user, Application $application): bool
     {
         return $this->acceptInvitation($user, $application);
+    }
+
+    /**
+     * Determine whether the user can take back an invitation their business sent.
+     *
+     * Only somebody who manages the posting's applications; whether the
+     * invitation can still be taken back is CancelInvitation's to say, under a
+     * lock, so a student accepting at the same moment gets a clear answer
+     * rather than a 403.
+     */
+    public function cancelInvitation(User $user, Application $application): bool
+    {
+        return $application->source === ApplicationSource::Invited
+            && $user->belongsToTeam($application->project->team)
+            && $user->hasTeamPermission($application->project->team, TeamPermission::ManageApplications);
     }
 
     /**

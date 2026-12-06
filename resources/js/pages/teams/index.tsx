@@ -85,6 +85,19 @@ type Props = {
     representativeProjects?: RepresentativeProject[];
     /** For a client: student teams' appeals to replace their representative. */
     representativeAppeals?: ClientRepresentativeAppeal[];
+    /**
+     * The student's Tier I group (spec 2026-12-06): Group Name, Group
+     * Description and every member's skills combined. Null for a client.
+     */
+    group?: {
+        teamSlug: string;
+        name: string;
+        description: string | null;
+        hasOwnDescription: boolean;
+        skills: string[];
+        memberCount: number;
+        canEditDescription: boolean;
+    } | null;
 };
 
 export default function TeamsIndex({
@@ -97,6 +110,7 @@ export default function TeamsIndex({
     removalVotes = [],
     representativeProjects = [],
     representativeAppeals = [],
+    group = null,
 }: Props) {
     /*
      * A client administers no team. Theirs is the business they registered
@@ -187,6 +201,55 @@ export default function TeamsIndex({
                                   ? `You lead ${membership.team}, and ${membership.memberCount - 1} ${membership.memberCount - 1 === 1 ? 'person has' : 'people have'} joined you. You can't join another team while you lead this one.`
                                   : `${membership.team} is yours. Invite others to join you, or accept an invite to someone else's team. If you do, it replaces this one.`}
                         </p>
+                    </div>
+                )}
+
+                {/*
+                 * Every Tier I student is a team, alone or with others (spec
+                 * 2026-12-06): what clients see of it, under its Group Name.
+                 * The Project Manager writes the Group Description in the team
+                 * window; each member's own skills make up the Group Skills.
+                 */}
+                {group && (
+                    <div
+                        data-test="team-group"
+                        className="flex flex-col gap-3 rounded-lg border p-4"
+                    >
+                        <div>
+                            <p className="font-medium">{group.name}</p>
+                            <p className="text-sm text-muted-foreground">
+                                What clients see when they find your team.
+                            </p>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                            <span className="text-xs tracking-wide text-muted-foreground uppercase">
+                                Group Description
+                            </span>
+                            <p className="text-sm">
+                                {group.description ??
+                                    (group.canEditDescription
+                                        ? 'Not written yet. Open your team to write one.'
+                                        : 'Your Project Manager has not written one yet.')}
+                            </p>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                            <span className="text-xs tracking-wide text-muted-foreground uppercase">
+                                Group Skills
+                            </span>
+                            {group.skills.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">
+                                    No skills listed yet.
+                                </p>
+                            ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {group.skills.map((skill) => (
+                                        <Badge key={skill} variant="secondary">
+                                            {skill}
+                                        </Badge>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 )}
 

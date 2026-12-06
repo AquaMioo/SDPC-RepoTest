@@ -228,6 +228,14 @@ class PresentNotification
                 __('Look at the brief and reply from your workflow.'),
                 route('student.workflow', ['current_team' => $team->slug]),
             ],
+            'project.invitation_cancelled' => [
+                __(':client cancelled their invitation to :project', [
+                    'client' => $this->text($data, 'client_name') ?? __('A client'),
+                    'project' => $project ?? __('a project'),
+                ]),
+                __('It can no longer be accepted. You can still apply to the posting while it is open.'),
+                route('student.workflow', ['current_team' => $team->slug]),
+            ],
             'team.invitation' => [
                 __(':inviter invited you to join :team', [
                     'inviter' => $this->text($data, 'inviter_name') ?? __('Somebody'),

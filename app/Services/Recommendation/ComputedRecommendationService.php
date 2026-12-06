@@ -10,6 +10,7 @@ use App\Services\Matching\MatchingEngine;
 use App\Services\Matching\MatchResult;
 use App\Services\Matching\ScopeProfile;
 use App\Services\Matching\SkillInference;
+use App\Support\StudentGroup;
 use Illuminate\Support\Collection;
 
 /**
@@ -42,9 +43,8 @@ class ComputedRecommendationService implements RecommendationService, ScoresFree
             return collect();
         }
 
-        return StudentProfile::query()
-            ->with('skills')
-            ->get()
+        /* One candidate per Tier I team, judged on its Group Skills (spec 2026-12-06). */
+        return StudentGroup::asCandidates(StudentProfile::query()->with('skills')->get())
             ->mapWithKeys(fn (StudentProfile $profile) => [
                 $profile->user_id => $this->shape($this->engine->score($scope, $profile)),
             ]);
@@ -64,6 +64,17 @@ class ComputedRecommendationService implements RecommendationService, ScoresFree
         }
 
         $profile->loadMissing('skills');
+
+        /*
+         * A Tier I student is ranked as their team, on its Group Skills (spec
+         * 2026-12-06). A copy, so the profile the page goes on to draw keeps
+         * the student's own skills.
+         */
+        $group = StudentGroup::for($student);
+
+        if ($group !== null) {
+            $profile = (clone $profile)->representGroup($group);
+        }
 
         return Project::query()
             ->where('status', ProjectStatus::Open)

@@ -16,6 +16,7 @@ use App\Models\StudentPortfolioItem;
 use App\Models\StudentProfile;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\StudentGroup;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -147,6 +148,14 @@ class StudentProfileController extends Controller
             /* What the skills dialog will not let a student go past. */
             'maximumSkills' => UpdateStudentProfileRequest::MAXIMUM_SKILLS,
             /*
+             * A Tier I student is a team (spec 2026-12-06): the page adds the
+             * Group Description (the Project Manager writes it here) and the
+             * Group Skills — every member's combined, never capped at the 20
+             * one student may list — above the student's own cards. Null for a
+             * Tier II student, who works alone.
+             */
+            'group' => $this->group($request->user()),
+            /*
              * The photo dialog states both of these to the student, so they
              * are read from the rules that actually reject the upload rather
              * than written into the copy where they could drift.
@@ -213,6 +222,25 @@ class StudentProfileController extends Controller
         }
 
         return back()->with('success', 'Profile saved.');
+    }
+
+    /**
+     * The student's Tier I group, shaped for the profile page.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function group(User $user): ?array
+    {
+        $group = StudentGroup::for($user);
+
+        if ($group === null) {
+            return null;
+        }
+
+        return [
+            ...$group->toArray(),
+            'canEditDescription' => $user->can('update', $group->team),
+        ];
     }
 
     /**

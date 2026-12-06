@@ -24,8 +24,21 @@ export type ProjectListItem = {
 };
 
 export type StudentCard = {
+    /** The student's user id — for a team, its representative's. */
     id: number;
+    /** The Group Name for a Tier I team, the student's own name otherwise. */
     name: string;
+    /** A Tier I student is a team, alone or with others (spec 2026-12-06). */
+    isTeam: boolean;
+    /** Who invitations and messages reach on a team card; null for an individual. */
+    representative: string | null;
+    memberCount: number | null;
+    /** The Group Description for a team, the student's own Description otherwise. */
+    description: string | null;
+    /** Every member's school for a team, the student's own otherwise. */
+    schools: string[];
+    /** How many skills in all; the card shows four and "+N more". */
+    skillCount: number;
     /** Resolved by User::avatarUrl(); null when the account has no picture. */
     avatarUrl: string | null;
     headline: string | null;
@@ -48,6 +61,12 @@ export type StudentCard = {
      * client has to invite them first. Messaging needs an application row.
      */
     messageableProjectId: number | null;
+    /** This business's invitations still waiting on them; each can be cancelled. */
+    pendingInvitations: {
+        id: number;
+        projectSlug: string;
+        projectTitle: string;
+    }[];
     compatibility: number | null;
     /** One line on why this student fits, from the matching engine. */
     insight: string | null;

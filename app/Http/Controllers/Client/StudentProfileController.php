@@ -14,7 +14,9 @@ use App\Models\StudentLanguage;
 use App\Models\StudentPortfolioItem;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\StudentGroup;
 use App\Support\StudentTier;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -24,9 +26,23 @@ class StudentProfileController extends Controller
     /**
      * Show a student's public profile to a prospective client.
      */
-    public function __invoke(Request $request, Team $currentTeam, User $user): Response
+    public function __invoke(Request $request, Team $currentTeam, User $user): Response|RedirectResponse
     {
         abort_unless($user->hasRole(UserRole::Student), 404);
+
+        /*
+         * A Tier I team is one profile, its representative's (spec
+         * 2026-12-06): a member's own address leads there, so invitations,
+         * messages and the MOA all run through the account that signs.
+         */
+        $group = StudentGroup::for($user);
+
+        if ($group !== null && $group->representative->isNot($user)) {
+            return to_route('students.show', [
+                'current_team' => $currentTeam,
+                'user' => $group->representative,
+            ]);
+        }
 
         $profile = $user->studentProfile;
 
@@ -45,6 +61,12 @@ class StudentProfileController extends Controller
         $capacity = StudentTier::summary($user);
 
         return Inertia::render('client/students/show', [
+            /*
+             * The Tier I team this profile stands for — Group Name, Group
+             * Description, the combined Group Skills and the member roster —
+             * or null for a Tier II student, shown as an individual.
+             */
+            'group' => $group?->toArray(),
             'student' => [
                 'id' => $user->id,
                 'name' => $user->name,
@@ -115,12 +137,15 @@ class StudentProfileController extends Controller
             ],
             /** Lets the profile screen show "already invited" instead of a dead invite button. */
             'existingApplications' => $links->map(fn (Application $application) => [
+                'id' => $application->id,
                 'projectId' => $application->project->id,
                 'projectSlug' => $application->project->slug,
                 'projectTitle' => $application->project->title,
                 'status' => $application->status->value,
                 'statusLabel' => $application->status->label(),
                 'isAccepted' => $application->status === ApplicationStatus::Accepted,
+                /* A pending invitation this business sent can be cancelled from here (spec 2026-12-06). */
+                'canCancel' => $application->canBeCancelled(),
             ])->values(),
 
             /*
@@ -144,7 +169,10 @@ class StudentProfileController extends Controller
             'invitableProjects' => Project::query()
                 ->forTeam($request->user()->currentTeam)
                 ->whereIn('status', [ProjectStatus::Open, ProjectStatus::PendingReview, ProjectStatus::InProgress])
-                ->whereNotIn('id', $links->pluck('project.id'))
+                /* A cancelled invitation can be sent again (spec 2026-12-06). */
+                ->whereNotIn('id', $links
+                    ->reject(fn (Application $application): bool => $application->status === ApplicationStatus::Cancelled)
+                    ->pluck('project.id'))
                 /*
                  * A posting with an invitation still pending to another
                  * student is listed but cannot be picked (spec 2026-12-06):

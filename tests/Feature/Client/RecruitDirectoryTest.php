@@ -47,10 +47,11 @@ class RecruitDirectoryTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('client/recruit')
+                /* A Tier I student is a team: the card carries the Group Name (spec 2026-12-06). */
                 ->loadDeferredProps('ranking', fn (Assert $reload) => $reload
-                    ->where('students.data.0.name', $unproven->user->name)
+                    ->where('students.data.0.name', $unproven->user->currentTeam->name)
                     ->where('students.data.0.isVerified', false)
-                    ->where('students.data.1.name', 'Pia Reyes')
+                    ->where('students.data.1.name', "Pia Reyes's Team")
                     ->where('students.data.1.isVerified', true)),
             );
     }
@@ -121,7 +122,8 @@ class RecruitDirectoryTest extends TestCase
             ]))
             ->assertInertia(fn (Assert $page) => $page->loadDeferredProps('ranking', fn (Assert $reload) => $reload
                 ->where('matchingEnabled', true)
-                ->where('highlight.name', 'Pia Reyes')
+                /* The rail names a Tier I team by its Group Name (spec 2026-12-06). */
+                ->where('highlight.name', "Pia Reyes's Team")
                 // Every bar on the rail is a factor the engine actually
                 // computed, not a label the design asked for.
                 ->has('highlight.factors')

@@ -15,6 +15,7 @@ use App\Services\Matching\ScopeProfile;
 use App\Services\Matching\SkillInference;
 use App\Services\Recommendation\RecommendationService;
 use App\Services\Recommendation\ScoresFreeText;
+use App\Support\StudentGroup;
 use App\Support\StudentTier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -34,6 +35,13 @@ class RecruitController extends Controller
      * reader meets at once.
      */
     private const PER_PAGE = 5;
+
+    /**
+     * Every student's Tier I group, keyed by user id, placed once per request.
+     *
+     * @var Collection<int, StudentGroup>|null
+     */
+    private ?Collection $groups = null;
 
     /**
      * Discover student developers, optionally ranked against a posting.
@@ -150,11 +158,14 @@ class RecruitController extends Controller
             ];
 
         $threads = $this->openThreads($request->user()->currentTeam, $students->getCollection());
+        $invitations = $this->pendingInvitations($request->user()->currentTeam, $students->getCollection());
 
         $students->through(fn (StudentProfile $profile) => $this->toCard(
             $profile,
             $scores->get($profile->user_id),
             $threads->get($profile->user_id),
+            $this->groups()->get($profile->user_id),
+            $invitations->get($profile->user_id, []),
         ));
 
         return [
@@ -210,7 +221,18 @@ class RecruitController extends Controller
          * they are: a student at their tier's limit stays listed, and their
          * card says so (toCard's capacity) rather than vanishing (StudentTier).
          */
+        $groups = $this->groups();
+
         return StudentProfile::query()
+            /*
+             * A Tier I team is listed once, under its Group Name, through its
+             * representative (spec 2026-12-06): its other members never appear
+             * as cards of their own beside it.
+             */
+            ->whereNotIn('user_id', $groups
+                ->filter(fn (StudentGroup $group, int $userId): bool => $group->representative->id !== $userId)
+                ->keys()
+                ->all())
             /*
              * The credential and the third-party check are both read by
              * User::isVerifiedStudent(), which the row draws a badge off —
@@ -229,7 +251,14 @@ class RecruitController extends Controller
                 ->where(fn (Builder $inner) => $inner
                     ->whereHas('user', fn (Builder $user) => $user->where('name', 'like', "%{$search}%"))
                     ->orWhere('headline', 'like', "%{$search}%")
-                    ->orWhereHas('skills', fn (Builder $skill) => $skill->where('name', 'like', "%{$search}%"))))
+                    ->orWhereHas('skills', fn (Builder $skill) => $skill->where('name', 'like', "%{$search}%"))
+                    /* A Tier I team by its Group Name, any Group Skill, or a member's school. */
+                    ->orWhereIn('user_id', $groups
+                        ->filter(fn (StudentGroup $group): bool => $group->matchesSearch($search))
+                        ->map(fn (StudentGroup $group): int => $group->representative->id)
+                        ->unique()
+                        ->values()
+                        ->all())))
             ->when($filters->school, fn (Builder $query, string $slug) => $query
                 ->whereHas('school', fn (Builder $school) => $school->where('slug', $slug)))
             ->when($filters->course, fn (Builder $query, string $slug) => $query
@@ -337,14 +366,27 @@ class RecruitController extends Controller
         ScoresFreeText $recommendations,
         Request $request,
     ): array {
+        $wanted = $scope->allSkills();
+
         $candidates = $this->query($filters, $request->user()->currentTeam, applySearch: false)
             /*
-             * Anyone holding at least one skill the scope calls for. Without
-             * this every student on the platform is a candidate, and the ones
-             * scoring near zero drown the ones who can do the work.
+             * Anyone holding at least one skill the scope calls for — a Tier I
+             * team when any member does, since its Group Skills are everyone's.
+             * Without this every student on the platform is a candidate, and
+             * the ones scoring near zero drown the ones who can do the work.
              */
-            ->whereHas('skills', fn (Builder $skill) => $skill->whereIn('slug', $scope->allSkills()))
+            ->where(fn (Builder $query) => $query
+                ->whereHas('skills', fn (Builder $skill) => $skill->whereIn('slug', $wanted))
+                ->orWhereIn('user_id', $this->groups()
+                    ->filter(fn (StudentGroup $group): bool => $group->skills()->pluck('slug')->intersect($wanted)->isNotEmpty())
+                    ->map(fn (StudentGroup $group): int => $group->representative->id)
+                    ->unique()
+                    ->values()
+                    ->all()))
             ->get();
+
+        /* A Tier I team is judged on its Group Skills and Group Description. */
+        $candidates = StudentGroup::asCandidates($candidates, $this->groups());
 
         $scores = $recommendations->scoresForSearch($scope->text, $candidates);
 
@@ -430,16 +472,66 @@ class RecruitController extends Controller
     }
 
     /**
+     * This business's invitations still waiting on each listed student.
+     *
+     * The card says so and offers Cancel invitation (spec 2026-12-06), so a
+     * client is never stuck with an invitation they cannot take back.
+     *
+     * @param  EloquentCollection<int, StudentProfile>  $profiles
+     * @return Collection<int, list<array{id: int, projectSlug: string, projectTitle: string}>>
+     */
+    protected function pendingInvitations(Team $team, EloquentCollection $profiles): Collection
+    {
+        if ($profiles->isEmpty()) {
+            return collect();
+        }
+
+        return Application::query()
+            ->pendingInvitations()
+            ->whereIn('user_id', $profiles->pluck('user_id'))
+            ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->where('team_id', $team->id))
+            ->with('project:id,slug,title')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('user_id')
+            ->map(fn (Collection $rows): array => $rows
+                ->map(fn (Application $invitation): array => [
+                    'id' => $invitation->id,
+                    'projectSlug' => $invitation->project->slug,
+                    'projectTitle' => $invitation->project->title,
+                ])
+                ->values()
+                ->all());
+    }
+
+    /**
      * Shape a student for the recruit grid.
      *
      * @param  array{score: float, compatibility: int, reason: array<string, mixed>}|null  $score
+     * @param  list<array{id: int, projectSlug: string, projectTitle: string}>  $pendingInvitations
      * @return array<string, mixed>
      */
-    protected function toCard(StudentProfile $profile, ?array $score, ?int $messageableProjectId = null): array
+    protected function toCard(StudentProfile $profile, ?array $score, ?int $messageableProjectId = null, ?StudentGroup $group = null, array $pendingInvitations = []): array
     {
+        /*
+         * A Tier I student is a team, alone or with others (spec 2026-12-06):
+         * the card shows the Group Name, Group Description and the combined
+         * Group Skills, and every button still runs through the
+         * representative's account (this card's id). A Tier II student is an
+         * individual: their own name, Description and Skills.
+         */
+        $skills = $group?->skills()->pluck('name') ?? $profile->skills->pluck('name');
+
         return [
             'id' => $profile->user_id,
-            'name' => $profile->user->name,
+            'name' => $group?->name() ?? $profile->user->name,
+            'isTeam' => $group !== null,
+            /* The person behind a team card: who invitations and messages reach. */
+            'representative' => $group === null ? null : $profile->user->name,
+            'memberCount' => $group?->members->count(),
+            'description' => $group?->description() ?? $profile->biography,
+            /* Every member's school for a team, the student's own otherwise. */
+            'schools' => $group?->schools() ?? array_values(array_filter([$profile->school?->name])),
             /*
              * Through avatarUrl(), so an uploaded picture wins over whatever
              * Google last handed over. The grid drew a generic silhouette for
@@ -479,9 +571,13 @@ class RecruitController extends Controller
              * not advertised as an hourly price on a grid.
              */
             'isAvailable' => $profile->is_available,
-            'skills' => $profile->skills->take(4)->pluck('name'),
+            'skills' => $skills->take(4)->values(),
+            /* All of them, so the card can say "+N more" past the four it shows. */
+            'skillCount' => $skills->count(),
             /** Null means the card sends them to the profile to invite first. */
             'messageableProjectId' => $messageableProjectId,
+            /* This business's invitations still waiting on them, each with Cancel invitation. */
+            'pendingInvitations' => $pendingInvitations,
             'compatibility' => $score['compatibility'] ?? null,
             /*
              * The reasoning, not just the number. A percentage on its own
@@ -497,6 +593,16 @@ class RecruitController extends Controller
              */
             'capacity' => StudentTier::summary($profile->user),
         ];
+    }
+
+    /**
+     * Every student's Tier I group, keyed by user id (StudentGroup::forStudents).
+     *
+     * @return Collection<int, StudentGroup>
+     */
+    protected function groups(): Collection
+    {
+        return $this->groups ??= StudentGroup::forStudents(StudentProfile::query()->pluck('user_id'));
     }
 
     /**

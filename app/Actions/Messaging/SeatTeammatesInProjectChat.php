@@ -47,6 +47,15 @@ class SeatTeammatesInProjectChat
             ->where('user_id', $holder->id)
             ->where('status', ApplicationStatus::Accepted)
             ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->unfinished())
+            /*
+             * Only builds this team is named on, or — before an agreement
+             * exists — the holder's own build team (User::buildTeam). A Tier II
+             * student's builds name no team (spec 2026-12-06): they work alone,
+             * so a former teammate is never seated in their chat.
+             */
+            ->where(fn (Builder $query) => $query
+                ->whereHas('agreements', fn (Builder $agreements) => $agreements->where('student_team_id', $team->id))
+                ->when($holder->buildTeam()?->is($team) === true, fn (Builder $unsigned) => $unsigned->orWhereDoesntHave('agreements')))
             ->pluck('project_id');
 
         if ($builds->isEmpty()) {

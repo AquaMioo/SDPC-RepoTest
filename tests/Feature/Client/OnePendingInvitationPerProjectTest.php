@@ -190,7 +190,10 @@ class OnePendingInvitationPerProjectTest extends TestCase
         $this->travel(72)->hours();
         $this->artisan('schedule:run')->assertSuccessful();
 
-        $this->accept($margarete, $invitation)->assertForbidden();
+        /* Refused in words, not with a bare 403 (spec 2026-12-06). */
+        $this->accept($margarete, $invitation)->assertSessionHasErrors([
+            'application' => 'This invitation expired 72 hours after it was sent, so it can no longer be accepted.',
+        ]);
 
         $this->assertSame(ApplicationStatus::Expired, $invitation->fresh()->status);
         $this->assertNull($invitation->fresh()->agreement);

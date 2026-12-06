@@ -8,6 +8,7 @@ use App\Enums\ProjectStatus;
 use App\Enums\TaskStatus;
 use App\Models\Agreement;
 use App\Models\AnnouncementImage;
+use App\Models\Application;
 use App\Models\Project;
 use App\Models\User;
 use App\Support\StudentTier;
@@ -76,16 +77,15 @@ class BuildStudentDashboard
      * Get the projects the student and their team are building, newest first.
      *
      * Accepted applications are the membership record: a project is the
-     * student's when they, or anybody on their team, were accepted onto it.
+     * student's when they were accepted onto it, or when its agreement names
+     * their team as the team building it (StudentTier::buildApplications).
      *
      * @return Collection<int, Project>
      */
     protected function activeProjects(User $student): Collection
     {
         return Project::query()
-            ->whereHas('applications', fn ($query) => $query
-                ->whereIn('user_id', StudentTier::teamSide($student))
-                ->where('status', ApplicationStatus::Accepted))
+            ->whereIn('id', StudentTier::buildApplications($student)->select('project_id'))
             ->whereIn('status', ProjectStatus::active())
             ->with(['team.clientProfile', 'members.studentProfile'])
             ->latest('published_at')
@@ -139,7 +139,7 @@ class BuildStudentDashboard
                         'role' => $member->studentProfile?->headline,
                         'isAvailable' => (bool) ($member->studentProfile?->is_available ?? false),
                     ],
-                    ...$member->teammates()->map(fn (User $teammate): array => [
+                    ...$this->buildTeammates($project, $member)->map(fn (User $teammate): array => [
                         'name' => $teammate->name,
                         'role' => $teammate->studentProfile?->headline
                             ?? $teammate->getRelation('pivot')->jobTitle(),
@@ -150,6 +150,22 @@ class BuildStudentDashboard
                 ->values()
                 ->all(),
         ];
+    }
+
+    /**
+     * The teammates building one project beside the student accepted onto it:
+     * the team its agreement names, none for a Tier II student (spec 2026-12-06).
+     *
+     * @return Collection<int, User>
+     */
+    protected function buildTeammates(Project $project, User $member): Collection
+    {
+        return Application::query()
+            ->where('project_id', $project->id)
+            ->where('user_id', $member->id)
+            ->where('status', ApplicationStatus::Accepted)
+            ->first()
+            ?->buildTeammates() ?? new Collection;
     }
 
     /**

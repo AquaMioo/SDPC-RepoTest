@@ -144,7 +144,7 @@ class ClientDashboardController extends Controller
         return $this->applications($team)
             ->withStatus(ApplicationStatus::Accepted)
             ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->whereIn('status', ProjectStatus::active()))
-            ->with(['student.studentProfile', 'project'])
+            ->with(['student.studentProfile', 'project', 'agreement.studentTeam'])
             ->get()
             ->flatMap(function (Application $application): array {
                 $student = $application->student;
@@ -162,7 +162,8 @@ class ClientDashboardController extends Controller
                     $application->project->slug,
                 )];
 
-                foreach ($student->teammates() as $teammate) {
+                /* The team its agreement names: none for a Tier II student, who works alone (spec 2026-12-06). */
+                foreach ($application->buildTeammates() as $teammate) {
                     /** @var Membership $membership */
                     $membership = $teammate->getRelation('pivot');
 

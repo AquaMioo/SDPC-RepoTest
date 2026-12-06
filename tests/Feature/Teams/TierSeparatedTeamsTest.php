@@ -20,6 +20,10 @@ use Tests\TestCase;
  * The rule is held on the server at every door — sending an invitation,
  * accepting one, and the batch invite for both existing and new accounts —
  * so a request made straight to the endpoint cannot get round it.
+ *
+ * Since 2026-12-06 a Tier II student works alone and has no team to manage
+ * at all (EnsureStudentCanManageTeam, JoinTeam::refusal), so only Tier I
+ * students invite anybody; see TierTwoIndependentTest.
  */
 class TierSeparatedTeamsTest extends TestCase
 {
@@ -32,19 +36,18 @@ class TierSeparatedTeamsTest extends TestCase
         Notification::fake();
     }
 
-    public function test_a_tier_two_team_cannot_invite_a_tier_one_student(): void
+    public function test_a_tier_two_student_cannot_invite_anybody_onto_a_team(): void
     {
         $leader = $this->tierTwo();
         $newcomer = User::factory()->student()->create();
 
+        /* No team management for a Tier II student (spec 2026-12-06). */
         $this->actingAs($leader)
             ->post(route('teams.invitations.store', $leader->currentTeam), [
                 'email' => $newcomer->email,
                 'role' => StudentTeamRole::Programmer->value,
             ])
-            ->assertSessionHasErrors([
-                'email' => "{$newcomer->name} is Tier I, but your team is Tier II. Tier I and Tier II students cannot be on the same team, so you can only invite Tier II students.",
-            ]);
+            ->assertForbidden();
 
         $this->assertDatabaseCount('team_invitations', 0);
     }
@@ -66,8 +69,9 @@ class TierSeparatedTeamsTest extends TestCase
 
     public function test_students_of_the_same_tier_are_invited_as_before(): void
     {
-        $leader = $this->tierTwo();
-        $peer = $this->tierTwo();
+        /* Tier I: a Tier II student has no team to invite into (spec 2026-12-06). */
+        $leader = User::factory()->student()->approved()->create();
+        $peer = User::factory()->student()->approved()->create();
 
         $this->actingAs($leader)
             ->post(route('teams.invitations.store', $leader->currentTeam), [
@@ -120,13 +124,12 @@ class TierSeparatedTeamsTest extends TestCase
     {
         $leader = $this->tierTwo();
 
+        /* No team management for a Tier II student at all (spec 2026-12-06). */
         $this->actingAs($leader)
             ->post(route('teams.members.batch', ['team' => $leader->currentTeam->slug]), ['members' => [
                 ['username_or_email' => 'nina.cruz@sti.edu.ph', 'role' => null],
             ]])
-            ->assertSessionHasErrors([
-                'members.0.username_or_email' => 'A new account starts at Tier I, but your team is Tier II. Tier I and Tier II students cannot be on the same team, so you can only add Tier II students.',
-            ]);
+            ->assertForbidden();
 
         $this->assertDatabaseMissing('team_invitations', ['email' => 'nina.cruz@sti.edu.ph']);
         $this->assertDatabaseMissing('users', ['email' => 'nina.cruz@sti.edu.ph']);

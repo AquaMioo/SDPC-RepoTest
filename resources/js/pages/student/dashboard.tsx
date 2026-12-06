@@ -648,6 +648,10 @@ function ProgressCard({ project }: { project: DashboardProject | null }) {
 
 function TeamCard({ project }: { project: DashboardProject | null }) {
     const currentTeam = useCurrentTeam();
+    /* A Tier II student works alone (spec 2026-12-06): no teammates to wait for. */
+    const worksAlone =
+        usePage<{ auth?: { canManageTeam?: boolean } }>().props.auth
+            ?.canManageTeam === false;
 
     const team = project?.team ?? [];
 
@@ -664,8 +668,9 @@ function TeamCard({ project }: { project: DashboardProject | null }) {
 
             {team.length === 0 ? (
                 <div style={{ fontSize: 11.5, color: MUTED(55) }}>
-                    You are not on a project yet. Once a client accepts you,
-                    your teammates show up here.
+                    {worksAlone
+                        ? 'You are not on a project yet. Once a client accepts you, your project shows up here.'
+                        : 'You are not on a project yet. Once a client accepts you, your teammates show up here.'}
                 </div>
             ) : (
                 team.map((member) => (

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useCurrentTeam } from '@/hooks/use-current-team';
 import { REVIEW_ACCEPT, REVIEW_REJECT } from '@/lib/application-review';
 import { update as applicationsUpdate } from '@/routes/applications';
+import { destroy as invitationsDestroy } from '@/routes/projects/invitations';
 import { show as studentsShow } from '@/routes/students';
 
 type Applicant = {
@@ -16,6 +17,18 @@ type Applicant = {
     statusLabel: string;
     isActionable: boolean;
     awaitsStudentDecision: boolean;
+    /** A pending invitation this business sent, which it may still take back. */
+    canCancel: boolean;
+    /**
+     * The Tier I team this applicant is (spec 2026-12-06); null for a Tier II
+     * applicant, shown with their own Description and Skills.
+     */
+    group: {
+        name: string;
+        memberCount: number;
+        description: string | null;
+        skills: string[];
+    } | null;
     sourceLabel: string;
     coverLetter: string | null;
     student: {
@@ -30,6 +43,7 @@ type Applicant = {
         rating: number | null;
         completedProjects: number | null;
         isDeactivated: boolean;
+        description: string | null;
         skills: string[];
     };
 };
@@ -41,6 +55,17 @@ type Props = {
 
 export default function Applicants({ project, applications }: Props) {
     const team = useCurrentTeam();
+
+    /* Take back a pending invitation (spec 2026-12-06); a refusal comes back as a toast. */
+    const cancelInvitation = (application: Applicant) =>
+        router.delete(
+            invitationsDestroy.url({
+                current_team: team.slug,
+                project: project.slug,
+                application: application.id,
+            }),
+            { preserveScroll: true },
+        );
 
     const respond = (application: Applicant, status: string) => {
         router.patch(
@@ -99,6 +124,19 @@ export default function Applicants({ project, applications }: Props) {
                                         {application.student.isDeactivated && (
                                             <DeactivatedTag />
                                         )}
+                                        {application.group && (
+                                            <div
+                                                className="text-[12px] text-primary"
+                                                data-test="applicant-group"
+                                            >
+                                                Team {application.group.name} ·{' '}
+                                                {application.group.memberCount}{' '}
+                                                {application.group
+                                                    .memberCount === 1
+                                                    ? 'member'
+                                                    : 'members'}
+                                            </div>
+                                        )}
                                         <div className="text-[12px] text-muted-foreground">
                                             {[
                                                 application.student.headline,
@@ -141,19 +179,46 @@ export default function Applicants({ project, applications }: Props) {
                                     </span>
                                 </div>
 
-                                {application.student.skills.length > 0 && (
-                                    <div className="flex flex-wrap gap-1.5">
-                                        {application.student.skills.map(
-                                            (skill) => (
+                                {/* Group Description and Group Skills for a Tier I team (spec 2026-12-06). */}
+                                {(application.group?.description ??
+                                    application.student.description) && (
+                                    <>
+                                        <PanelKicker>
+                                            {application.group
+                                                ? 'Group Description'
+                                                : 'Description'}
+                                        </PanelKicker>
+                                        <p className="m-0 line-clamp-3 text-[13px] leading-relaxed opacity-85">
+                                            {application.group?.description ??
+                                                application.student.description}
+                                        </p>
+                                    </>
+                                )}
+
+                                {(
+                                    application.group?.skills ??
+                                    application.student.skills
+                                ).length > 0 && (
+                                    <>
+                                        <PanelKicker>
+                                            {application.group
+                                                ? 'Group Skills'
+                                                : 'Skills'}
+                                        </PanelKicker>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {(
+                                                application.group?.skills ??
+                                                application.student.skills
+                                            ).map((skill) => (
                                                 <Tag
                                                     key={skill}
                                                     variant="neutral"
                                                 >
                                                     {skill}
                                                 </Tag>
-                                            ),
-                                        )}
-                                    </div>
+                                            ))}
+                                        </div>
+                                    </>
                                 )}
 
                                 {application.coverLetter && (
@@ -204,7 +269,14 @@ export default function Applicants({ project, applications }: Props) {
                                                     : REVIEW_REJECT
                                             }
                                             onClick={() =>
-                                                respond(application, 'rejected')
+                                                application.awaitsStudentDecision
+                                                    ? cancelInvitation(
+                                                          application,
+                                                      )
+                                                    : respond(
+                                                          application,
+                                                          'rejected',
+                                                      )
                                             }
                                         >
                                             {application.awaitsStudentDecision

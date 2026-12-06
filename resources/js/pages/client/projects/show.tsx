@@ -38,7 +38,10 @@ type Props = {
      */
     recommended?: {
         id: number;
+        /** The Group Name for a Tier I team (spec 2026-12-06). */
         name: string;
+        isTeam: boolean;
+        memberCount: number | null;
         headline: string | null;
         course: string | null;
         yearLevel: number | null;
@@ -209,12 +212,16 @@ export default function ShowProject({
                                                         {student.name}
                                                     </Link>
                                                     <div className="text-[12px] text-muted-foreground">
-                                                        {[
-                                                            student.headline,
-                                                            student.course,
-                                                        ]
-                                                            .filter(Boolean)
-                                                            .join(' · ')}
+                                                        {student.isTeam
+                                                            ? `Team · ${student.memberCount} ${student.memberCount === 1 ? 'member' : 'members'}`
+                                                            : [
+                                                                  student.headline,
+                                                                  student.course,
+                                                              ]
+                                                                  .filter(
+                                                                      Boolean,
+                                                                  )
+                                                                  .join(' · ')}
                                                     </div>
                                                     {student.insight && (
                                                         <p className="m-0 mt-1 text-[12px] leading-relaxed opacity-85">

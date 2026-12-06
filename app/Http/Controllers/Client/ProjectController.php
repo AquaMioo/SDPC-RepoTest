@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Notifications\Client\ProjectStatusChanged;
 use App\Rules\UniquePostingTitle;
 use App\Services\Recommendation\RecommendationService;
+use App\Support\StudentGroup;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -146,6 +147,9 @@ class ProjectController extends Controller
 
         $applied = $project->applications()->pluck('user_id')->all();
 
+        /* A Tier I team is recommended once, under its Group Name (spec 2026-12-06). */
+        $groups = StudentGroup::forStudents($scores->keys());
+
         return User::query()
             ->whereIn('id', $scores->keys()->all())
             ->whereNotIn('id', $applied)
@@ -154,7 +158,9 @@ class ProjectController extends Controller
             /* Every student is recommended, whatever either side has finished before (StudentTier). */
             ->map(fn (User $student): array => [
                 'id' => $student->id,
-                'name' => $student->name,
+                'name' => $groups->get($student->id)?->name() ?? $student->name,
+                'isTeam' => $groups->has($student->id),
+                'memberCount' => $groups->get($student->id)?->members->count(),
                 'headline' => $student->studentProfile?->headline,
                 'course' => $student->studentProfile?->course?->abbreviation
                     ?? $student->studentProfile?->course?->name,

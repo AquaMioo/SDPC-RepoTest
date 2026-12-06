@@ -6,6 +6,7 @@ use App\Actions\Messaging\UpcomingMeetings;
 use App\Actions\Student\BuildStudentDashboard;
 use App\Enums\UserRole;
 use App\Models\TeamInvitation;
+use App\Support\StudentTier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -34,7 +35,14 @@ class DashboardController extends Controller
             ]);
         }
 
-        $invitations = TeamInvitation::pendingForDashboard($user->email);
+        /*
+         * A Tier II student works alone and cannot join a team (spec
+         * 2026-12-06), so team invitations still addressed to them are not
+         * offered: accepting one would only be refused (JoinTeam::refusal).
+         */
+        $invitations = $user->isStudent() && StudentTier::isTierTwo($user)
+            ? []
+            : TeamInvitation::pendingForDashboard($user->email);
 
         /**
          * Students get the platform's own dashboard rather than the starter

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Concerns\GeneratesUniqueTeamSlugs;
 use App\Enums\StudentTeamRole;
 use App\Enums\TeamRole;
+use App\Support\StudentTier;
 use Database\Factories\TeamFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Collection;
@@ -19,6 +20,7 @@ use Illuminate\Support\Carbon;
 /**
  * @property int $id
  * @property string $name
+ * @property string|null $description
  * @property string $slug
  * @property bool $is_personal
  * @property Carbon|null $created_at
@@ -31,7 +33,7 @@ use Illuminate\Support\Carbon;
  * @property-read Testimonial|null $testimonial
  * @property-read Collection<int, Project> $projects
  */
-#[Fillable(['name', 'slug', 'is_personal'])]
+#[Fillable(['name', 'slug', 'is_personal', 'description'])]
 class Team extends Model
 {
     /** @use HasFactory<TeamFactory> */
@@ -156,12 +158,15 @@ class Team extends Model
      *
      * A student team works on the projects its members were accepted onto
      * (usually by the Project Manager, who signs), and everyone on the team
-     * is tied to them until the client completes them. Any member counts, so
-     * handing the Project Manager role on keeps the team together.
+     * is tied to them until the client completes them. Read off the
+     * agreement, which names the team building it, so handing the Project
+     * Manager role on keeps the team together — and a Tier II member's own
+     * independent build (whose agreement names no team, spec 2026-12-06) does
+     * not hold the rest of the team.
      */
     public function isBuilding(): bool
     {
-        return $this->members()->get()->contains(fn (User $member): bool => $member->holdsProjectInHand());
+        return StudentTier::teamBuildApplications($this)->exists();
     }
 
     /**

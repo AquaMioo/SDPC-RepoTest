@@ -54,6 +54,8 @@ Route::prefix('{current_team}')
 
         Route::get('projects/{project}/applicants', [ProjectApplicationController::class, 'index'])->name('projects.applicants.index');
         Route::post('projects/{project}/invitations', [ProjectApplicationController::class, 'invite'])->middleware($verified)->name('projects.invitations.store');
+        /* Take back a pending invitation before the student answers it (spec 2026-12-06). */
+        Route::delete('projects/{project}/invitations/{application}', [ProjectApplicationController::class, 'cancelInvitation'])->middleware($verified)->name('projects.invitations.destroy');
         Route::patch('applications/{application}', [ProjectApplicationController::class, 'update'])->middleware($verified)->name('applications.update');
 
         Route::get('recruit', RecruitController::class)->name('recruit.index');

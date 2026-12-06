@@ -9,6 +9,7 @@ use App\Models\StudentProfile;
 use App\Models\User;
 use App\Services\Matching\ScopeProfile;
 use App\Services\Matching\SkillInference;
+use App\Support\StudentGroup;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -92,10 +93,12 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
             return collect();
         }
 
-        $candidates = StudentProfile::query()
-            ->with(['skills', 'course', 'educations.course', 'languages'])
-            ->limit($this->maxCandidates())
-            ->get();
+        /* One candidate per Tier I team, judged on its Group Skills (spec 2026-12-06). */
+        $candidates = StudentGroup::asCandidates(
+            StudentProfile::query()
+                ->with(['skills', 'course', 'educations.course', 'languages'])
+                ->get(),
+        )->take($this->maxCandidates())->values();
 
         $brief = $this->briefFor($project);
 
@@ -133,8 +136,19 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
 
         $profile->loadMissing(['skills', 'course', 'educations.course', 'languages']);
 
+        /*
+         * A Tier I student is ranked as their team: Group Name, Group
+         * Description and Group Skills (spec 2026-12-06). A copy, so the page
+         * keeps drawing the student's own skills.
+         */
+        $group = StudentGroup::for($student);
+
+        if ($group !== null) {
+            $profile = (clone $profile)->representGroup($group);
+        }
+
         $briefs = $this->openBriefs();
-        $reader = "STUDENT:\n".$this->encode($this->describe($profile));
+        $reader = ($group !== null ? "STUDENT TEAM:\n" : "STUDENT:\n").$this->encode($this->describe($profile));
 
         return $this->rankBriefs(
             reader: $reader,
@@ -173,14 +187,33 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
 
         $briefs = $this->openBriefs();
 
+        $reader = "The student is building this capstone project this term:\n"
+            .$this->encode(array_filter([
+                'capstone_title' => trim($title) ?: null,
+                'capstone_description' => trim($description) ?: null,
+            ]));
+
+        /*
+         * A Tier I student builds it as a team, so the model is shown the
+         * whole team's stack: Group Name, Group Description and Group Skills
+         * (spec 2026-12-06).
+         */
+        $group = StudentGroup::for($student);
+
+        if ($group !== null) {
+            $reader .= "\n\nTHEY BUILD AS A STUDENT TEAM:\n".$this->encode(array_filter([
+                'candidate_type' => 'student_team',
+                'group_name' => $group->nameForModel(),
+                'group_description' => $group->description(),
+                'members' => $group->members->count(),
+            ]) + ['group_skills' => $group->skills()->pluck('name')->all()]);
+        }
+
         return $this->rankBriefs(
-            reader: "The student is building this capstone project this term:\n"
-                .$this->encode(array_filter([
-                    'capstone_title' => trim($title) ?: null,
-                    'capstone_description' => trim($description) ?: null,
-                ])),
+            reader: $reader,
             briefs: $briefs,
-            cacheKey: 'gemini.capstone.'.md5($capstone).'.'.$this->fingerprint($briefs),
+            /* Keyed on everything the model reads, the team included. */
+            cacheKey: 'gemini.capstone.'.md5($reader).'.'.$this->fingerprint($briefs),
             /*
              * Without the model, the keyword scorer still reads the capstone —
              * the skills and domain words it implies, set against each
@@ -456,6 +489,7 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
                         'You match client project briefs to a student developer for a university platform.',
                         'For each brief, judge how well it fits what this student can build and wants to build, and return a compatibility score from 0 to 100.',
                         'Judge skills only from the student\'s skills list: a skill missing from that list, or unrelated to the brief, adds nothing, and a student whose list is empty has no skill match.',
+                        'The reader may be a student team (candidate_type "student_team": a Tier I group named by group_name, whose skills are its members\' combined) rather than one student: judge the team\'s combined skills and address the insight and recommendation to the team.',
                         'Be strict: 90+ means an excellent fit they should apply to today, 50 means a stretch worth considering, under 30 means the wrong brief for them.',
                         'Recognise that a plain-English description and a technical term can mean the same work.',
                         self::CATEGORY_INSTRUCTION,
@@ -738,6 +772,7 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
                         'You match student developers to client project briefs for a university platform.',
                         'For each candidate, judge how well their skills and experience fit the brief and return a compatibility score from 0 to 100.',
                         'Judge skills only from the candidate\'s skills list: a skill missing from that list, or unrelated to the brief, adds nothing, and a candidate whose list is empty has no skill match.',
+                        'A candidate is either a student team (candidate_type "student_team": a Tier I group named by group_name, judged on its members\' combined skills and its group description) or an independent student developer (candidate_type "independent_developer": a Tier II individual judged on their own skills and description). Rank both kinds together on the same scale.',
                         'Be strict: 90+ means they could start tomorrow, 50 means a plausible stretch, under 30 means the wrong person.',
                         'Recognise that a plain-English description and a technical term can mean the same work.',
                         self::CATEGORY_INSTRUCTION,
@@ -748,9 +783,11 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
                          * back to a row — so "Candidate 23 has experience in"
                          * reads as a leak of something meaningless. Names are
                          * deliberately withheld, which leaves the model with
-                         * nothing to call anybody: tell it not to try.
+                         * nothing to call anybody: tell it not to try. A
+                         * team's group name is not a person's, so it may be
+                         * used (spec 2026-12-06).
                          */
-                        'Never name or number the candidate. Do not write "Candidate 12" or refer to an id. Write about the work: "Has shipped two stock systems in Laravel."',
+                        'Never number a candidate or refer to an id, and never name an independent developer. Do not write "Candidate 12". A student team may be called by its group_name. Write about a team as a group ("The team has shipped two stock systems in Laravel.") and about an independent developer as one person ("Has shipped two stock systems in Laravel.").',
                         'Give two to four factors: the named dimensions you actually judged on, each scored 0 to 100.',
                         'A factor label names a capability the brief calls for, such as "Laravel and MySQL" or "Multi-tenant data" — never a generic word like "Skills".',
                         'The recommendation is one sentence of advice to the reader on how to act on this match.',
@@ -825,10 +862,24 @@ class GeminiRecommendationService implements RecommendationService, ScoresFreeTe
      */
     protected function describe(StudentProfile $profile): array
     {
+        /*
+         * A Tier I team or a Tier II individual (spec 2026-12-06). A team is
+         * read through its representative's profile, carrying the Group Name,
+         * Group Description and — on the skills relation — its Group Skills
+         * (StudentGroup::asCandidates). Every one of these is in the cache
+         * key's digest, so renaming the group or a member editing their skills
+         * re-asks rather than serving an old judgement.
+         */
+        $group = $profile->candidateGroup();
+
         return array_filter([
             'id' => $profile->user_id,
-            'headline' => $profile->headline,
-            'about' => $profile->biography,
+            'candidate_type' => $group !== null ? 'student_team' : 'independent_developer',
+            /* Never a person's name: withheld while it is still "Ana Lim's Team". */
+            'group_name' => $group?->nameForModel(),
+            'members' => $group?->members->count(),
+            'headline' => $group === null ? $profile->headline : null,
+            'about' => $group !== null ? $group->description() : $profile->biography,
             'course' => $profile->course?->name,
             'year_level' => $profile->year_level,
             /*

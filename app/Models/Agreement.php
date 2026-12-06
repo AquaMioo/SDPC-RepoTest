@@ -103,7 +103,8 @@ class Agreement extends Model
     {
         static::creating(function (Agreement $agreement): void {
             if ($agreement->student_team_id === null && $agreement->student_id !== null) {
-                $agreement->student_team_id = User::query()->find($agreement->student_id)?->studentTeam()?->id;
+                /* None for a Tier II signer, who works alone (User::buildTeam, spec 2026-12-06). */
+                $agreement->student_team_id = User::query()->find($agreement->student_id)?->buildTeam()?->id;
             }
         });
     }

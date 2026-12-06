@@ -42,8 +42,12 @@ class DraftAgreement
                 'application_id' => $application->id,
                 'team_id' => $project->team_id,
                 'student_id' => $application->user_id,
-                /* The team that builds it; teammate access follows this, not the signer's later teams. */
-                'student_team_id' => $application->user?->studentTeam()?->id,
+                /*
+                 * The team that builds it; teammate access follows this, not
+                 * the signer's later teams. None for a Tier II student, who
+                 * works alone (User::buildTeam, spec 2026-12-06).
+                 */
+                'student_team_id' => $application->user?->buildTeam()?->id,
                 'reference' => $this->nextReference(),
                 'version' => 1,
                 /* The SDPC Memorandum of Agreement. */

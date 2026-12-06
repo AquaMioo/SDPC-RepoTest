@@ -11,6 +11,7 @@ use App\Models\Application;
 use App\Models\ContractRequest;
 use App\Models\Membership;
 use App\Models\ProjectRating;
+use App\Models\Team;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -36,8 +37,11 @@ use Illuminate\Support\Facades\DB;
  *
  * "Active" is an accepted application on a posting that is not finished
  * (ProjectStatus::isUnfinished: accepted and waiting on the MOA, signed and in
- * progress, or running an extension), held by the student or by anybody on
- * their team — a team builds its projects together.
+ * progress, or running an extension), held by the student or built by one of
+ * their teams — the team its agreement names (agreements.student_team_id).
+ * A Tier I student always builds with their team, so their teammates' builds
+ * are theirs too; a Tier II student works alone (spec 2026-12-06), so their new
+ * agreements name no team and a former teammate's build is not theirs.
  */
 class StudentTier
 {
@@ -92,6 +96,56 @@ class StudentTier
     }
 
     /**
+     * Determine if the student is Tier II: an independent developer with no
+     * team section (spec 2026-12-06).
+     */
+    public static function isTierTwo(User $student): bool
+    {
+        return self::tier($student) === self::TIER_TWO;
+    }
+
+    /**
+     * Which of the given students are Tier II, in a handful of queries.
+     *
+     * The bulk form of tier() for screens that place many students at once
+     * (Recruit, AI matching): the same three counts as completedProjects(),
+     * asked for every id together instead of three queries per student.
+     *
+     * @param  iterable<int, int>  $userIds
+     * @return list<int>
+     */
+    public static function tierTwoIds(iterable $userIds): array
+    {
+        $ids = collect($userIds)->map(fn ($id): int => (int) $id)->unique()->values();
+
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        $terminated = ContractRequest::query()
+            ->select('subject_id')
+            ->where('subject_type', (new Agreement)->getMorphClass())
+            ->where('type', ContractRequestType::Termination)
+            ->where('status', ContractRequestStatus::Accepted);
+
+        /* Rated for a build that was not terminated, or for one deleted with an account. */
+        $rated = ProjectRating::query()
+            ->whereIn('student_id', $ids)
+            ->where(fn (Builder $query) => $query
+                ->whereNull('agreement_id')
+                ->orWhereNotIn('agreement_id', $terminated))
+            ->pluck('student_id');
+
+        $signed = Agreement::query()
+            ->whereIn('student_id', $ids)
+            ->where('status', AgreementStatus::Completed)
+            ->whereNotIn('id', $terminated)
+            ->pluck('student_id');
+
+        return $rated->merge($signed)->map(fn ($id): int => (int) $id)->unique()->values()->all();
+    }
+
+    /**
      * How many projects the student may have active at once.
      */
     public static function maxActiveProjects(User $student): int
@@ -104,12 +158,80 @@ class StudentTier
      */
     public static function activeProjects(User $student): int
     {
-        return Application::query()
-            ->where('status', ApplicationStatus::Accepted)
-            ->whereIn('user_id', self::teamSide($student))
-            ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->unfinished())
+        return self::buildApplications($student)
             ->distinct()
             ->count('project_id');
+    }
+
+    /**
+     * The accepted applications behind the unfinished builds a student is on.
+     *
+     * Their own, and any built by one of their teams: the team its agreement
+     * names (agreements.student_team_id), or — before an agreement exists —
+     * the applicant's own team when the applicant is Tier I (User::buildTeam).
+     * Read off the agreement rather than off today's roster: a Tier II student
+     * still on the team they finished a project with works alone now, so a
+     * former teammate's new build (whose agreement names no team) is not
+     * theirs, while a build their team signed for before stays the whole
+     * team's until the client completes it.
+     *
+     * @return Builder<Application>
+     */
+    public static function buildApplications(User $student): Builder
+    {
+        $teamIds = Membership::query()->select('team_id')->where('user_id', $student->id);
+
+        return self::accepted()->where(fn (Builder $query) => $query
+            ->where('user_id', $student->id)
+            ->orWhereHas('agreements', fn (Builder $agreements) => $agreements->whereIn('student_team_id', $teamIds))
+            ->orWhere(fn (Builder $unsigned) => $unsigned
+                ->whereIn('user_id', self::tierOneIds(Membership::query()
+                    ->whereIn('team_id', $teamIds)
+                    ->where('user_id', '!=', $student->id)
+                    ->pluck('user_id')))
+                ->whereDoesntHave('agreements')));
+    }
+
+    /**
+     * The accepted applications behind the unfinished builds a team is on.
+     *
+     * The team its agreement names, or — before an agreement exists — any
+     * Tier I member's (StudentTier::buildApplications, from the team's side).
+     *
+     * @return Builder<Application>
+     */
+    public static function teamBuildApplications(Team $team): Builder
+    {
+        return self::accepted()->where(fn (Builder $query) => $query
+            ->whereHas('agreements', fn (Builder $agreements) => $agreements->where('student_team_id', $team->id))
+            ->orWhere(fn (Builder $unsigned) => $unsigned
+                ->whereIn('user_id', self::tierOneIds($team->memberships()->pluck('user_id')))
+                ->whereDoesntHave('agreements')));
+    }
+
+    /**
+     * Accepted applications on postings that are not finished.
+     *
+     * @return Builder<Application>
+     */
+    protected static function accepted(): Builder
+    {
+        return Application::query()
+            ->where('status', ApplicationStatus::Accepted)
+            ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->unfinished());
+    }
+
+    /**
+     * Which of the given students are Tier I.
+     *
+     * @param  iterable<int, int>  $userIds
+     * @return list<int>
+     */
+    protected static function tierOneIds(iterable $userIds): array
+    {
+        $ids = collect($userIds)->map(fn ($id): int => (int) $id)->unique();
+
+        return $ids->diff(self::tierTwoIds($ids))->values()->all();
     }
 
     /**
@@ -181,21 +303,5 @@ class StudentTier
         return $summary['tier'] === self::TIER_TWO
             ? __(':name already has :active of :max active projects (Tier II), so they cannot take another until one is completed.', ['name' => $student->name, ...$summary])
             : __(':name already has :active of :max active project (Tier I), so they cannot take another until it is completed.', ['name' => $student->name, ...$summary]);
-    }
-
-    /**
-     * The student and everyone on their team: the people whose projects they share.
-     *
-     * @return list<int>
-     */
-    public static function teamSide(User $student): array
-    {
-        return Membership::query()
-            ->whereIn('team_id', Membership::query()->select('team_id')->where('user_id', $student->id))
-            ->pluck('user_id')
-            ->push($student->id)
-            ->unique()
-            ->values()
-            ->all();
     }
 }

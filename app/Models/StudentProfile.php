@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\StudentGroup;
 use Database\Factories\StudentProfileFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -61,6 +62,36 @@ class StudentProfile extends Model
 {
     /** @use HasFactory<StudentProfileFactory> */
     use HasFactory;
+
+    /**
+     * The Tier I group this profile stands for while it is being matched,
+     * set by StudentGroup::asCandidates (spec 2026-12-06). Never saved.
+     */
+    protected ?StudentGroup $candidateGroup = null;
+
+    /**
+     * Stand for a Tier I group while being matched.
+     *
+     * The group's combined skills replace this student's own on the loaded
+     * relation, so every scorer — the model and the keyword fallback alike —
+     * judges the whole team without knowing groups exist. In memory only:
+     * nothing that matches ever saves the profile.
+     */
+    public function representGroup(StudentGroup $group): static
+    {
+        $this->candidateGroup = $group;
+        $this->setRelation('skills', $group->skills());
+
+        return $this;
+    }
+
+    /**
+     * The Tier I group this profile stands for while being matched, if any.
+     */
+    public function candidateGroup(): ?StudentGroup
+    {
+        return $this->candidateGroup;
+    }
 
     /**
      * The location as a client reads it.

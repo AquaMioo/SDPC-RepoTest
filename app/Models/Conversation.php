@@ -6,6 +6,7 @@ use App\Enums\AgreementStatus;
 use App\Enums\ApplicationSource;
 use App\Enums\ApplicationStatus;
 use App\Enums\UserRole;
+use App\Support\StudentTier;
 use Carbon\CarbonInterface;
 use Database\Factories\ConversationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -141,7 +142,9 @@ class Conversation extends Model
 
         return $team !== null
             && $user->ownsTeam($team)
-            && $this->isParticipant($user);
+            && $this->isParticipant($user)
+            /* A Tier II student works alone (spec 2026-12-06): no pulling teammates into a chat. */
+            && ! StudentTier::isTierTwo($user);
     }
 
     /**
@@ -352,6 +355,11 @@ class Conversation extends Model
         $team = $student?->currentTeam;
 
         if ($team === null || $team->isSolo() || ! $student->ownsTeam($team)) {
+            return;
+        }
+
+        /* A Tier II student works alone (spec 2026-12-06): their threads stay one-to-one. */
+        if (StudentTier::isTierTwo($student)) {
             return;
         }
 

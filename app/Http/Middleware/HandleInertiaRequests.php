@@ -6,6 +6,7 @@ use App\Actions\Notifications\PresentNotification;
 use App\Models\Conversation;
 use App\Support\AdminActivityFeed;
 use App\Support\AuthHome;
+use App\Support\StudentTier;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
 use Inertia\Middleware;
@@ -42,6 +43,16 @@ class HandleInertiaRequests extends Middleware
     {
         $user = $request->user();
 
+        /* Asked once per response, whichever of the two props below reads it first. */
+        $studentTier = null;
+        $tierOf = function () use ($user, &$studentTier): ?int {
+            if ($user === null || ! $user->isStudent()) {
+                return null;
+            }
+
+            return $studentTier ??= StudentTier::tier($user);
+        };
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
@@ -70,6 +81,15 @@ class HandleInertiaRequests extends Middleware
                  * completed the profile unlocks the header on that response.
                  */
                 'mustCompleteProfile' => fn (): bool => (bool) $user?->mustCompleteProfile(),
+                /*
+                 * Tier I or II for a student, null for anybody else (spec
+                 * 2026-12-06). Every Tier I student is a team; a Tier II
+                 * student works alone, so the header drops Team and the
+                 * dashboard and messages stop offering teammates.
+                 * EnsureStudentCanManageTeam is what holds the doors.
+                 */
+                'studentTier' => $tierOf,
+                'canManageTeam' => fn (): bool => $user !== null && $tierOf() !== StudentTier::TIER_TWO,
             ],
             /*
              * The header's chat badge: how many MESSAGES are unread, not how

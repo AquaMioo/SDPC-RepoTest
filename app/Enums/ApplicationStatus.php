@@ -14,6 +14,13 @@ enum ApplicationStatus: string
     case Expired = 'expired';
 
     /**
+     * A client's invitation the client took back before the student answered
+     * (spec 2026-12-06). The one closed state that can be reopened: the
+     * business may invite again and the student may apply.
+     */
+    case Cancelled = 'cancelled';
+
+    /**
      * Get the display label for the status.
      */
     public function label(): string

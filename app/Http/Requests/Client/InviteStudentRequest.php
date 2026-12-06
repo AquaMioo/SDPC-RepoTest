@@ -10,6 +10,7 @@ use App\Enums\UserRole;
 use App\Models\Application;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\StudentGroup;
 use App\Support\StudentTier;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -47,9 +48,14 @@ class InviteStudentRequest extends FormRequest
                 'integer',
                 /** Only students can be invited onto a project. */
                 Rule::exists('users', 'id')->where('role', UserRole::Student->value),
-                /** One link per student per project — the table enforces it too. */
+                /*
+                 * One link per student per project — the table enforces it too.
+                 * A cancelled invitation does not count: inviting again reopens
+                 * that row (spec 2026-12-06).
+                 */
                 Rule::unique('applications', 'user_id')
-                    ->where('project_id', $project instanceof Project ? $project->id : null),
+                    ->where('project_id', $project instanceof Project ? $project->id : null)
+                    ->whereNot('status', ApplicationStatus::Cancelled->value),
             ],
         ];
     }
@@ -86,6 +92,22 @@ class InviteStudentRequest extends FormRequest
             }
 
             $student = User::query()->find($this->integer('user_id'));
+
+            /*
+             * A Tier I team is invited once, through its representative (spec
+             * 2026-12-06): the account that signs the MOA. Its other members
+             * are not invited on their own, however the request was made.
+             */
+            $group = $student === null ? null : StudentGroup::for($student);
+
+            if ($group !== null && $group->representative->isNot($student)) {
+                $validator->errors()->add('user_id', __(':name is on the team “:team”. Invite the team through its profile instead.', [
+                    'name' => $student->name,
+                    'team' => $group->name(),
+                ]));
+
+                return;
+            }
 
             /*
              * A student who has applied to this business is answered, not

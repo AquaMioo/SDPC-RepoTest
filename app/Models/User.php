@@ -12,6 +12,7 @@ use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Enums\VerificationStatus;
 use App\Support\GcashNumber;
+use App\Support\StudentTier;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -615,22 +616,24 @@ class User extends Authenticatable implements PasskeyUser
     /**
      * Determine if the student is tied to a build and may not take another.
      *
-     * Holding one yourself (holdsProjectInHand) or being on the team of the
-     * student who does. A teammate works on that same build, so they are spoken
-     * for too until the client completes it: no applying, no accepting an
-     * invitation, and no appearing on a client's Recruit list.
+     * Holding one yourself (holdsProjectInHand) or being on the team its
+     * agreement names as the team building it. A teammate works on that same
+     * build, so they are spoken for too until the client completes it. A
+     * Tier II student's own build names no team (buildTeam), so it ties
+     * nobody else (spec 2026-12-06).
      */
     public function isLockedToProject(): bool
     {
-        return static::query()->whereKey($this->id)->lockedToProject()->exists();
+        return StudentTier::buildApplications($this)->exists();
     }
 
     /**
      * Get the student whose build this student is tied to.
      *
-     * Themselves when they hold it, otherwise the leader of the team they are
-     * on. Null when they are free. The dashboard reads it, so a teammate sees
-     * the project they are working on rather than an empty page.
+     * Themselves when they hold it, otherwise the student who holds the build
+     * their team is named on. Null when they are free. The dashboard reads it,
+     * so a teammate sees the project they are working on rather than an empty
+     * page.
      */
     public function projectHolder(): ?self
     {
@@ -638,12 +641,11 @@ class User extends Authenticatable implements PasskeyUser
             return $this;
         }
 
-        return static::query()
-            ->whereIn('id', static::projectHolderIds())
-            ->whereIn('id', Membership::query()
-                ->select('user_id')
-                ->whereIn('team_id', Membership::query()->select('team_id')->where('user_id', $this->id)))
-            ->first();
+        return StudentTier::buildApplications($this)
+            ->with('student')
+            ->oldest('id')
+            ->first()
+            ?->student;
     }
 
     /**
@@ -655,38 +657,17 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
-     * Scope the query to students tied to a build, as isLockedToProject() means it.
+     * The team that builds a project with this student (spec 2026-12-06).
      *
-     * Written as subqueries so a list — the Recruit screen — can leave every
-     * locked student out in one query instead of asking each row.
-     *
-     * @param  Builder<User>  $query
+     * Every Tier I student is a team, alone or with others, so it is their
+     * team. A Tier II student works alone: the agreement they sign names no
+     * team, so no former teammate is pulled into their project, its chat or
+     * their project slots. They stay on the team they had for the history it
+     * holds (Agreement::hasTeammate reads that membership).
      */
-    public function scopeLockedToProject(Builder $query): void
+    public function buildTeam(): ?Team
     {
-        /* Any team with a member holding a build — whoever is its Project Manager now. */
-        $holdingTeams = Membership::query()
-            ->select('team_id')
-            ->whereIn('user_id', static::projectHolderIds());
-
-        $query->where(fn (Builder $inner) => $inner
-            ->whereIn($query->qualifyColumn('id'), static::projectHolderIds())
-            ->orWhereIn($query->qualifyColumn('id'), Membership::query()
-                ->select('user_id')
-                ->whereIn('team_id', $holdingTeams)));
-    }
-
-    /**
-     * The ids of students accepted onto a posting that is not finished.
-     *
-     * @return Builder<Application>
-     */
-    protected static function projectHolderIds(): Builder
-    {
-        return Application::query()
-            ->select('user_id')
-            ->where('status', ApplicationStatus::Accepted)
-            ->whereHas('project', fn (Builder $query) => $query->withoutTrashed()->unfinished());
+        return StudentTier::isTierTwo($this) ? null : $this->studentTeam();
     }
 
     /**

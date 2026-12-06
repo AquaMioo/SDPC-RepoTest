@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Client;
 
+use App\Actions\Client\CancelInvitation;
 use App\Actions\Client\RespondToApplication;
 use App\Enums\ApplicationSource;
 use App\Enums\ApplicationStatus;
@@ -14,7 +15,9 @@ use App\Models\Project;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Client\ProjectInvitation;
+use App\Support\StudentGroup;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -33,8 +36,12 @@ class ProjectApplicationController extends Controller
         $applications = $project->applications()
             ->with(['student.studentProfile.school', 'student.studentProfile.course', 'student.studentProfile.skills'])
             ->latest()
-            ->get()
-            ->map(fn (Application $application) => $this->toApplicant($application));
+            ->get();
+
+        /* Each applicant's Tier I group, placed at once (spec 2026-12-06). */
+        $groups = StudentGroup::forStudents($applications->pluck('user_id'));
+
+        $applications = $applications->map(fn (Application $application) => $this->toApplicant($application, $groups->get($application->user_id)));
 
         return Inertia::render('client/projects/applicants', [
             'project' => [
@@ -101,6 +108,29 @@ class ProjectApplicationController extends Controller
                 ]);
             }
 
+            /*
+             * A cancelled invitation is reopened rather than duplicated: the
+             * table holds one row per student per posting, and cancelling
+             * must not lock the business out of asking again (spec
+             * 2026-12-06). Sent now, so its 72 hours start now.
+             */
+            $cancelled = $project->applications()
+                ->where('user_id', $student)
+                ->where('status', ApplicationStatus::Cancelled)
+                ->first();
+
+            if ($cancelled !== null) {
+                $cancelled->forceFill([
+                    'status' => ApplicationStatus::Pending,
+                    'source' => ApplicationSource::Invited,
+                    'responded_by' => null,
+                    'responded_at' => null,
+                    'created_at' => now(),
+                ])->save();
+
+                return $cancelled;
+            }
+
             return $project->applications()->create([
                 'user_id' => $student,
                 'status' => ApplicationStatus::Pending,
@@ -130,16 +160,63 @@ class ProjectApplicationController extends Controller
     }
 
     /**
+     * Take back an invitation before the student answers it (spec 2026-12-06).
+     *
+     * Refused in words — as a toast, since every client screen offering this
+     * reads toasts — when the student has already answered, it has expired,
+     * or an agreement was drafted from it.
+     */
+    public function cancelInvitation(
+        Request $request,
+        Team $currentTeam,
+        Project $project,
+        Application $application,
+        CancelInvitation $cancelInvitation,
+    ): RedirectResponse {
+        abort_unless($application->project_id === $project->id, 404);
+
+        Gate::authorize('cancelInvitation', $application);
+
+        try {
+            $cancelInvitation->handle($application, $request->user());
+        } catch (ValidationException $exception) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => collect($exception->errors())->flatten()->first()]);
+
+            return back()->withErrors($exception->errors());
+        }
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => __('Invitation to :name cancelled.', ['name' => $application->student->name]),
+        ]);
+
+        return back();
+    }
+
+    /**
      * Shape an application for the applicants screen.
      *
      * @return array<string, mixed>
      */
-    protected function toApplicant(Application $application): array
+    protected function toApplicant(Application $application, ?StudentGroup $group = null): array
     {
         $profile = $application->student->studentProfile;
 
         return [
             'id' => $application->id,
+            /*
+             * A Tier I applicant is a team (spec 2026-12-06): the screen shows
+             * its Group Name, Group Description and Group Skills. Null for a
+             * Tier II applicant, shown with their own Description and Skills.
+             */
+            'group' => $group === null ? null : [
+                'name' => $group->name(),
+                'memberCount' => $group->members->count(),
+                'description' => $group->description(),
+                'skills' => $group->skills()->pluck('name')->values()->all(),
+            ],
+            /* A pending invitation this business sent, which it may still take back. */
+            'canCancel' => $application->canBeCancelled(),
             'status' => $application->status->value,
             'statusLabel' => $application->status->label(),
             'isActionable' => $application->status->isActionable(),
@@ -167,6 +244,7 @@ class ProjectApplicationController extends Controller
                 /* Shown under the name to everybody (owner, 2026-10-09). */
                 'isDeactivated' => $application->student->isDeactivated(),
                 'isAvailable' => $profile?->is_available ?? false,
+                'description' => $profile?->biography,
                 'skills' => $profile?->skills->pluck('name') ?? collect(),
             ],
         ];
